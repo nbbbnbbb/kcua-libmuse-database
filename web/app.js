@@ -72,10 +72,17 @@ async function fetchJSON(url, method = "GET", body) {
 async function loadCatalog(section) {
   if (!catalogAPI) return request(`/api/${section}`);
   const {revision, [section]: info} = await fetchJSON(catalogAPI);
-  const parts = await Promise.all(Array.from({length: info.parts}, (_, part) => {
+  const parts = await Promise.all(Array.from({length: info.parts}, async (_, part) => {
     const url = new URL(catalogAPI);
     url.search = new URLSearchParams({revision, section, part});
-    return fetchJSON(url.href);
+    const works = await fetchJSON(url.href);
+    for (const work of works) {
+      if (work.image) {
+        url.searchParams.set("download", work.id);
+        work.imageDownload = url.href;
+      }
+    }
+    return works;
   }));
   const works = parts.flat();
   if (works.length !== info.count) throw new Error("目録の途中までしか読み込めませんでした。");
@@ -168,11 +175,11 @@ function imageMarkup(work, eager = false) {
 }
 
 function imageStatus(work) {
-  if (catalogAPI && work.image_url) return "資料館に公開画像あり";
+  if (catalogAPI && work.image_url) return "画像の掲載条件を確認中";
   return work.image_status === "公開画像あり" ? (catalogAPI ? "公開画像を確認できません" : "画像未保存") : work.image_status;
 }
 
-const hasImage = (work) => Boolean(work.image || (catalogAPI && work.image_url));
+const hasImage = (work) => Boolean(work.image);
 
 function card(work, index) {
   const note = noteOf(work.id);
@@ -265,7 +272,7 @@ function renderGallery() {
   $("#catalogStats").textContent = candidateView
     ? `候補 ${number.format(list.length)}件`
     : `資料 ${number.format(isolated && state.quarantine === null ? state.quarantineCount : list.length)}件${
-      !isolated || state.quarantine !== null ? ` / ${catalogAPI ? "公開画像へのリンクあり" : "保存画像あり"} ${number.format(list.filter(hasImage).length)}件` : ""}`;
+      !isolated || state.quarantine !== null ? ` / ${catalogAPI ? "表示画像あり" : "保存画像あり"} ${number.format(list.filter(hasImage).length)}件` : ""}`;
   $("#categoryTabs").innerHTML = categories.map((category) => {
     const quantity = category === "すべて" ? list.length : list.filter((work) => work.groups.includes(category)).length;
     return `<button type="button" data-category="${category}" aria-pressed="${state.category === category}">${category}<small>${number.format(quantity)}</small></button>`;
@@ -333,15 +340,18 @@ function openDetail(id) {
     ["形態・員数", work.form], ["技法", work.technique], ["材質", work.material],
     ["備考", work.remark], ["受入", work.acquisition],
     ["画像の解像度", work.pixels ? `${work.pixels[0]} × ${work.pixels[1]} px` : ""],
-    ["ローカル画像の出典", work.image_credit],
+    catalogAPI
+      ? ["画像の出典", work.image ? "京都市立芸術大学芸術資料館" : ""]
+      : ["ローカル画像の出典", work.image_credit],
   ];
   $("#detailContent").innerHTML = `<div class="detail-layout">
     <div class="detail-art">
       <div class="detail-picture">${imageMarkup(work, true)}</div>
       ${work.image ? `<button class="primary" data-viewer="${id}">フルサイズ画像を開く</button>` : ""}
+      ${work.imageDownload ? `<a href="${escape(work.imageDownload)}" download>画像ファイルを保存</a>` : ""}
       ${work.image && !catalogAPI ? `<a href="${escape(work.image)}" download="${id}.${work.image.split(".").at(-1)}">画像ファイルを保存</a>` : ""}
       <a href="${escape(work.source_url)}" target="_blank" rel="noopener">資料館の掲載ページ</a>
-      ${work.image_url ? `<a href="${escape(work.image_url)}" target="_blank" rel="noopener">資料館の公開画像</a>` : ""}
+      ${work.image_url && !catalogAPI ? `<a href="${escape(work.image_url)}" target="_blank" rel="noopener">資料館の公開画像</a>` : ""}
       ${work.other_image_url && !work.image ? '<p class="hint">収蔵品検索には別番号の画像が登録されています。この資料の画像欄には表示していません。</p>' : ""}
     </div>
     <div>
@@ -1309,7 +1319,8 @@ function selectScopes(isolated) {
 async function initialize() {
   if (catalogAPI) {
     $("#editionLabel").textContent = "公開資料室";
-    $("#quarantineNotice").textContent = "資料館の「日本・東洋画」に該当しなかった卒業・修了作品です。公開目録と画像のリンクを確認できます。";
+    $("#catalogSource").textContent = "出典　京都市立芸術大学芸術資料館";
+    $("#quarantineNotice").textContent = "資料館の「日本・東洋画」に該当しなかった卒業・修了作品です。公開目録と掲載条件を確認できた画像を閲覧できます。";
     const exportLink = $("#reviewExport");
     exportLink.href = "#";
     exportLink.title = "このブラウザーの検討記録をJSONで書き出す";
