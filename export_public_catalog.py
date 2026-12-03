@@ -1,4 +1,4 @@
-"""Export public catalog records and original image links for the hosted edition."""
+"""Export public catalog records and reviewed original images for the hosted edition."""
 
 import argparse
 import hashlib
@@ -9,6 +9,7 @@ from app import CATALOG, encode, read_catalog
 
 
 CHUNK_LIMIT = 900_000
+EMBED_LIST = Path(__file__).with_name("public-image-accessions.txt")
 PUBLIC_FIELDS = (
     "id", "title", "artist", "remark", "material", "technique", "form",
     "date_label", "acquisition", "size_label", "attribute", "scopes", "source_url",
@@ -40,16 +41,19 @@ def make_chunks(works):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", required=True, type=Path)
-    parser.add_argument("--embed-list", type=Path, help="掲載条件を確認済みの資料番号を1行に1件")
+    parser.add_argument("--embed-list", type=Path, default=EMBED_LIST,
+                        help="掲載条件を確認済みの資料番号を1行に1件（既定: public-image-accessions.txt）")
     args = parser.parse_args()
     if not CATALOG.is_file():
         parser.error("公開目録のSQLiteファイルが見つかりません。")
 
-    embed_ids = frozenset()
-    if args.embed_list:
-        embed_ids = frozenset(args.embed_list.read_text(encoding="utf-8-sig").split())
-        if any(not re.fullmatch(r"[0-9]+", accession) for accession in embed_ids):
-            parser.error("画像の掲載リストには資料番号を記入してください。")
+    try:
+        lines = args.embed_list.read_text(encoding="utf-8-sig").splitlines()
+    except OSError as error:
+        parser.error(str(error))
+    embed_ids = frozenset(line.split("#", 1)[0].strip() for line in lines) - {""}
+    if any(not re.fullmatch(r"[0-9]+", accession) for accession in embed_ids):
+        parser.error("画像の掲載リストには資料番号を1行に1件記入してください。")
 
     manifest = {}
     sections = {}
@@ -71,6 +75,7 @@ def main():
     args.output.write_bytes(encode({"revision": revision, **data}))
     for section, info in manifest.items():
         print(f"{section} {info['count']:,} 件 / {info['parts']} 分割")
+    print(f"ページ内に表示する元画像 {len(embedded):,} 件")
 
 
 if __name__ == "__main__":
