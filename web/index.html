@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="京都市立芸術大学芸術資料館の絵手本、模本、卒業制作を見比べる研究用データベース">
+  <title>画の時代、絵の呼吸｜資料データベース</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/chronology.js" defer></script>
+  <script src="/timeline.js" defer></script>
+  <script src="/network.js" defer></script>
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <a class="brand" href="#gallery">
+        <span class="brand-mark" aria-hidden="true">画</span>
+        <span>画の時代、絵の呼吸<small>資料データベース</small></span>
+      </a>
+      <nav class="main-nav" aria-label="表示の切り替え">
+        <a href="#gallery" data-route="gallery"><span aria-hidden="true">▦</span>収蔵品一覧</a>
+        <a href="#shortlist" data-route="shortlist"><span aria-hidden="true">◇</span>検討候補<b id="shortlistCount"></b></a>
+        <a href="#compare" data-route="compare"><span aria-hidden="true">◫</span>寸法比較<b id="compareCount"></b></a>
+        <a href="#timeline" data-route="timeline"><span aria-hidden="true">▥</span>年表</a>
+        <a href="#relations" data-route="relations"><span aria-hidden="true">⌘</span>作品の関係</a>
+      </nav>
+      <div class="sidebar-foot">
+        <span class="local-state"><span aria-hidden="true"></span>ローカル資料室</span>
+        <a href="#quarantine" data-route="quarantine">隔離資料 <b id="quarantineCount"></b></a>
+        <a href="/api/review/export" download>検討記録を保存</a>
+        <a href="https://libmuse.kcua.ac.jp/muse/cgi-bin/database/search.php" target="_blank" rel="noopener">芸術資料館の収蔵品検索</a>
+      </div>
+    </aside>
+
+    <main id="main">
+      <section id="galleryPanel" class="panel" hidden>
+        <div id="hero" class="hero">
+          <div class="hero-content">
+            <p class="eyebrow">京都市立芸術大学芸術資料館</p>
+            <h1>画の時代、<br>絵の呼吸</h1>
+            <p>絵手本・模本・卒業制作を見比べる資料室</p>
+          </div>
+          <div id="heroImages" class="hero-images" aria-label="収蔵資料から"></div>
+        </div>
+        <div class="page-heading" id="galleryHeading">
+          <h2 id="galleryTitle">収蔵品一覧</h2>
+          <p id="catalogStats"></p>
+        </div>
+        <p id="quarantineNotice" class="hint isolation-notice" hidden>資料館の「日本・東洋画」に該当しなかった卒業・修了作品です。ここで元の目録と保存済み画像を確認できます。</p>
+        <div id="categoryTabs" class="category-tabs" aria-label="資料の分類"></div>
+        <div class="filters">
+          <label class="search"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="作品名・作者・資料番号・タグで検索" aria-label="作品名・作者・資料番号・タグで検索"></label>
+          <label class="checkbox"><input type="checkbox" id="imagesOnly">画像あり</label>
+          <label class="select-label"><span class="sr-only">並べ替え</span>
+            <select id="sort">
+              <option value="recommended">おすすめ順</option>
+              <option value="source">資料番号順</option>
+              <option value="oldest">制作年が古い順</option>
+              <option value="newest">制作年が新しい順</option>
+              <option value="artist">作者名順</option>
+              <option value="measured">寸法がわかる資料を優先</option>
+            </select>
+          </label>
+          <button type="button" id="moreFilters" class="quiet" aria-expanded="false" aria-controls="extraFilters">詳細条件</button>
+        </div>
+        <div id="extraFilters" class="extra-filters" hidden>
+          <label>コレクション<select id="scope"><option value="">指定なし</option></select></label>
+          <label>制作年（開始）<input type="number" inputmode="numeric" id="yearFrom" placeholder="例 1880"></label>
+          <label>制作年（終了）<input type="number" inputmode="numeric" id="yearTo" placeholder="例 1940"></label>
+          <button type="button" id="resetFilters" class="quiet">条件をリセット</button>
+        </div>
+        <div id="galleryDimensions"></div>
+        <p id="galleryResult" class="result-line" aria-live="polite"></p>
+        <div id="galleryGrid" class="gallery-grid"></div>
+        <button type="button" id="loadMore" class="load-more" hidden>さらに表示</button>
+      </section>
+
+      <section id="comparePanel" class="panel" hidden>
+        <div id="compareWorkspace">
+          <div class="page-heading"><h1>寸法比較</h1><p>資料館の法量に基づき、同じ縮尺で作品を並べます。</p></div>
+          <div id="compareContent"></div>
+        </div>
+        <div id="compareNotes"></div>
+      </section>
+      <section id="timelinePanel" class="panel" hidden>
+        <div class="page-heading"><h1>年表</h1><p>年代ごとの作品と出来事を見比べる</p></div>
+        <div id="timelineContent"></div>
+      </section>
+      <section id="relationsPanel" class="panel" hidden>
+        <div class="page-heading"><h1>作品の関係</h1><p>画像と目録を見ながら、作品のつながりをたどる</p></div>
+        <div id="relationsContent"></div>
+      </section>
+      <section id="appMessage" class="empty" aria-live="polite">収蔵品を読み込んでいます。</section>
+    </main>
+  </div>
+  <div id="toast" class="toast" role="status" hidden></div>
+  <dialog id="detailDialog" class="detail-dialog" aria-labelledby="detailTitle">
+    <div class="dialog-top"><span>資料詳細</span><button type="button" class="quiet" id="closeDetail" aria-label="資料詳細を閉じる">閉じる</button></div>
+    <div id="detailContent"></div>
+  </dialog>
+  <dialog id="viewer" class="viewer" aria-label="原寸画像ビューア">
+    <div class="viewer-controls">
+      <span id="viewerTitle"></span>
+      <div class="viewer-actions">
+        <button type="button" id="fitImage">全体</button><button type="button" id="zoomOut" aria-label="画像を縮小">−</button>
+        <button type="button" id="actualImage">100%</button><button type="button" id="zoomIn" aria-label="画像を拡大">＋</button>
+        <output id="zoomReadout"></output><button type="button" id="closeViewer">閉じる</button>
+      </div>
+    </div>
+    <div id="viewerPan" class="viewer-pan" tabindex="0" aria-label="画像をスクロールして閲覧">
+      <div class="viewer-canvas"><img id="viewerImage" alt=""></div>
+    </div>
+  </dialog>
+</body>
+</html>
