@@ -77,20 +77,20 @@
 
 公開版は GitHub Pages で画面を配信し、Vercel の読み取り用 API から Neon に取り込んだ目録を取得します。検討候補・メモ・比較順・手動で記録した関係は閲覧しているブラウザー内に保存されます。「検討記録を保存」でJSONを書き出せます。
 
-掲載条件を確認した作品は、収蔵品一覧・詳細・寸法比較・年表・関係図で京都市立芸術大学芸術資料館の元画像を表示します。作品詳細の「フルサイズ画像を開く」で拡大でき、「画像ファイルを保存」で元のファイルを取得できます。ページ上の画像はブラウザーが資料館から直接取得し、保存操作では Vercel が元画像を取得してファイルとして渡します。「画像あり」はページ内に画像を表示できる作品に絞り込みます。
+公開版は、許諾を得たローカル版の収録画像を一覧・詳細・寸法比較・年表・関係図に表示します。画像は圧縮や変換を加えずに Vercel Blob に保管し、Vercel の API から作品ごとに配信します。作品詳細の「フルサイズ画像を開く」で拡大表示し、「画像ファイルを保存」で元のファイルを取得できます。「画像あり」はページ内に画像を表示できる作品に絞り込みます。
 
-表示対象は [public-image-accessions.txt](public-image-accessions.txt) に記録しています。資料館の掲載条件、目録上の作者名、公的機関が公開した生没年などを照合して、画像URLが資料番号と一致する作品を選びます。作品詳細から資料館の掲載ページで出典を確認できます。ローカルの検討記録、受領画像、研究フォルダーは公開範囲外です。
+作品詳細から資料館の掲載ページで出典を確認できます。公開する画像はローカル版で実際に表示されるファイルです。検討記録や研究フォルダーは公開データに含まれません。
 
 ### 公開目録の更新
 
-ローカル目録の更新後、リポジトリのルートから公開用データを作成します。
+公開対象の掲載許諾を確認してから、リポジトリのルートで目録JSONと画像ZIPを作成します。出力にはローカル版で優先表示される受領画像も含まれるため、該当する画像がある場合はその許諾も確認します。
 
-    python -X utf8 export_public_catalog.py --output data/public-catalog.json
+    python -X utf8 export_public_catalog.py --output data/public-catalog-hosted.json --image-archive data/kcua-catalog-images.zip
 
-[資料館の掲載条件](https://libmuse.kcua.ac.jp/muse/guide/#image)を確認した作品を追加するときは、確認に使った出典と資料番号を掲載リストに追記します。資料番号は1行に1件、出典や補足の行は `#` で始めます。別の掲載リストで書き出す場合は `--embed-list` でファイルを指定できます。
+Vercelにリンクした `server` フォルダーで初回に `npm ci` を実行します。次のコマンドで画像ZIPをプロジェクト専用の非公開Blobストアに保管し、画像と目録の照合後に公開版を切り替えます。同じZIPを指定した場合は保管済みのファイルを使います。
 
-Vercel にリンクした `server` フォルダーで初回に `npm ci` を実行し、次のコマンドで公開用の専用Neonデータベースに反映します。
+    npx vercel env run -- node import-catalog.js ../data/public-catalog-hosted.json ../data/kcua-catalog-images.zip
 
-    npx vercel env run -- node import-catalog.js ../data/public-catalog.json
+画像の掲載根拠は [資料館の掲載条件](https://libmuse.kcua.ac.jp/muse/guide/#image) を参照してください。資料館のURLを直接使う場合は `--image-archive` の代わりに `--embed-list` を指定し、画像ZIPを省いて目録JSONだけを取り込めます。既定の掲載リストは [public-image-accessions.txt](public-image-accessions.txt) です。
 
 APIを変更した場合は同じフォルダーから `npx vercel deploy --prod` を実行します。GitHub Pages の Actions 変数 `CATALOG_API_URL` には Vercel の公開 HTTPS URL を `/api/catalog` まで指定します。画面の変更は `main` にマージすると Pages に反映されます。
