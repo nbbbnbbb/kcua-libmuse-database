@@ -4,12 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="京都市立芸術大学芸術資料館の絵手本、模本、卒業制作を見比べる研究用データベース">
+  <meta name="kcua-catalog-api" content="">
   <title>画の時代、絵の呼吸｜資料データベース</title>
-  <link rel="stylesheet" href="/style.css">
-  <script src="/chronology.js" defer></script>
-  <script src="/timeline.js" defer></script>
-  <script src="/network.js" defer></script>
-  <script src="/app.js" defer></script>
+  <link rel="stylesheet" href="./style.css">
+  <script src="./chronology.js" defer></script>
+  <script src="./timeline.js" defer></script>
+  <script src="./network.js" defer></script>
+  <script src="./app.js" defer></script>
 </head>
 <body>
   <div class="shell">
@@ -26,9 +27,9 @@
         <a href="#relations" data-route="relations"><span aria-hidden="true">⌘</span>作品の関係</a>
       </nav>
       <div class="sidebar-foot">
-        <span class="local-state"><span aria-hidden="true"></span>ローカル資料室</span>
+        <span class="local-state"><span aria-hidden="true"></span><b id="editionLabel">ローカル資料室</b></span>
         <a href="#quarantine" data-route="quarantine">隔離資料 <b id="quarantineCount"></b></a>
-        <a href="/api/review/export" download>検討記録を保存</a>
+        <a id="reviewExport" href="/api/review/export" download>検討記録を保存</a>
         <a href="https://libmuse.kcua.ac.jp/muse/cgi-bin/database/search.php" target="_blank" rel="noopener">芸術資料館の収蔵品検索</a>
       </div>
     </aside>

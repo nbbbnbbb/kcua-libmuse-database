@@ -52,8 +52,14 @@ const detailButton = (work) => `<button class="text-action" data-detail="${work.
 const tagsOf = (work) => work.groups.map((group) =>
   `<span class="tag" data-group="${escape(group)}">${escape(group)}</span>`).join("");
 const routeURL = () => location.hash.slice(1) || "gallery";
+const catalogAPI = $('meta[name="kcua-catalog-api"]').content;
+const reviewKey = `kcua-review:${location.pathname.replace(/index\.html$/, "")}`;
 
 async function request(url, method = "GET", body) {
+  return catalogAPI ? browserReview(url, method, body) : fetchJSON(url, method, body);
+}
+
+async function fetchJSON(url, method = "GET", body) {
   const response = await fetch(url, {
     method,
     ...(body === undefined ? {} : {"headers": {"Content-Type": "application/json"}, body: JSON.stringify(body)}),
@@ -61,6 +67,78 @@ async function request(url, method = "GET", body) {
   const data = await response.json();
   if (!response.ok) throw new Error(data.error || "データを読み込めませんでした。");
   return data;
+}
+
+async function loadCatalog(section) {
+  if (!catalogAPI) return request(`/api/${section}`);
+  const {revision, [section]: info} = await fetchJSON(catalogAPI);
+  const parts = await Promise.all(Array.from({length: info.parts}, (_, part) => {
+    const url = new URL(catalogAPI);
+    url.search = new URLSearchParams({revision, section, part});
+    return fetchJSON(url.href);
+  }));
+  const works = parts.flat();
+  if (works.length !== info.count) throw new Error("目録の途中までしか読み込めませんでした。");
+  return {...info, works};
+}
+
+function browserReview(url, method, body) {
+  let review = {notes: {}, compare: [], relations: []};
+  try {
+    const saved = localStorage.getItem(reviewKey);
+    if (saved) review = JSON.parse(saved);
+  } catch {
+    if (method !== "GET") throw new Error("このブラウザーに検討記録を保存できません。");
+  }
+  const save = (result) => {
+    localStorage.setItem(reviewKey, JSON.stringify(review));
+    return result;
+  };
+  if (url === "/api/review" && method === "GET") return review;
+  const note = url.match(/^\/api\/notes\/(\d+)$/);
+  if (note && method === "PUT") {
+    const {shortlisted, note: text, tags} = body;
+    const entry = {shortlisted, note: text, tags: [...new Set(tags.map((tag) => tag.trim()).filter(Boolean))]};
+    if (shortlisted || text || entry.tags.length) review.notes[note[1]] = entry;
+    else delete review.notes[note[1]];
+    return save(entry);
+  }
+  if (url === "/api/compare" && method === "PUT") {
+    review.compare = [...new Set(body.order)];
+    return save({order: review.compare});
+  }
+  if (url === "/api/relations" && method === "POST") {
+    const {origin, target, kind, status, evidence} = body;
+    if (origin === target) throw new Error("異なる2件の資料を選んでください。");
+    if (status === "資料で確認" && !evidence.trim()) throw new Error("確認に使った資料や記述を入力してください。");
+    const existing = review.relations.find((link) => link.origin === origin && link.target === target && link.kind === kind);
+    if (existing) return save(Object.assign(existing, {status, evidence}));
+    const relation = {id: 1 + Math.max(0, ...review.relations.map((link) => link.id)), origin, target, kind, status, evidence};
+    review.relations.unshift(relation);
+    return save(relation);
+  }
+  const relation = url.match(/^\/api\/relations\/(\d+)$/);
+  if (relation && method === "DELETE") {
+    const deleted = Number(relation[1]);
+    review.relations = review.relations.filter((link) => link.id !== deleted);
+    return save({deleted});
+  }
+  throw new Error("この操作を実行できませんでした。");
+}
+
+function exportBrowserReview(event) {
+  event.preventDefault();
+  try {
+    const json = JSON.stringify(browserReview("/api/review", "GET"), null, 2);
+    const url = URL.createObjectURL(new Blob([json], {type: "application/json"}));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "kcua-research.json";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch {
+    toast("検討記録を保存できませんでした。");
+  }
 }
 
 let toastTimer;
@@ -90,8 +168,11 @@ function imageMarkup(work, eager = false) {
 }
 
 function imageStatus(work) {
-  return work.image_status === "公開画像あり" ? "画像未保存" : work.image_status;
+  if (catalogAPI && work.image_url) return "資料館に公開画像あり";
+  return work.image_status === "公開画像あり" ? (catalogAPI ? "公開画像を確認できません" : "画像未保存") : work.image_status;
 }
+
+const hasImage = (work) => Boolean(work.image || (catalogAPI && work.image_url));
 
 function card(work, index) {
   const note = noteOf(work.id);
@@ -133,7 +214,7 @@ function gallerySet() {
 function loadQuarantine() {
   if (state.quarantine !== null || state.quarantinePending) return;
   state.quarantineError = "";
-  state.quarantinePending = request("/api/quarantine")
+  state.quarantinePending = loadCatalog("quarantine")
     .then((catalog) => {
       state.quarantine = prepareWorks(catalog.works);
       state.quarantineById = new Map(state.quarantine.map((work) => [work.id, work]));
@@ -155,7 +236,7 @@ function filteredGallery() {
   const filtered = gallerySet().filter((work) =>
     (state.category === "すべて" || work.groups.includes(state.category)) &&
     (!scope || work.scopes.includes(scope)) &&
-    (!$("#imagesOnly").checked || work.image) &&
+    (!$("#imagesOnly").checked || hasImage(work)) &&
     (!hasRange || (work.first_year !== null &&
       (!Number.isFinite(from) || work.last_year >= from) &&
       (!Number.isFinite(to) || work.first_year <= to))) &&
@@ -167,7 +248,7 @@ function filteredGallery() {
     if (sort === "oldest") return (a.first_year ?? Infinity) - (b.first_year ?? Infinity);
     if (sort === "newest") return (b.last_year ?? -Infinity) - (a.last_year ?? -Infinity);
     if (sort === "measured") return Number(Boolean(comparisonReason(a))) - Number(Boolean(comparisonReason(b)));
-    return Number(Boolean(b.image)) - Number(Boolean(a.image)) || firstRank(a) - firstRank(b);
+    return Number(hasImage(b)) - Number(hasImage(a)) || firstRank(a) - firstRank(b);
   });
 }
 
@@ -184,7 +265,7 @@ function renderGallery() {
   $("#catalogStats").textContent = candidateView
     ? `候補 ${number.format(list.length)}件`
     : `資料 ${number.format(isolated && state.quarantine === null ? state.quarantineCount : list.length)}件${
-      !isolated || state.quarantine !== null ? ` / 保存画像あり ${number.format(list.filter((item) => item.image).length)}件` : ""}`;
+      !isolated || state.quarantine !== null ? ` / ${catalogAPI ? "公開画像へのリンクあり" : "保存画像あり"} ${number.format(list.filter(hasImage).length)}件` : ""}`;
   $("#categoryTabs").innerHTML = categories.map((category) => {
     const quantity = category === "すべて" ? list.length : list.filter((work) => work.groups.includes(category)).length;
     return `<button type="button" data-category="${category}" aria-pressed="${state.category === category}">${category}<small>${number.format(quantity)}</small></button>`;
@@ -258,7 +339,7 @@ function openDetail(id) {
     <div class="detail-art">
       <div class="detail-picture">${imageMarkup(work, true)}</div>
       ${work.image ? `<button class="primary" data-viewer="${id}">フルサイズ画像を開く</button>` : ""}
-      ${work.image ? `<a href="${escape(work.image)}" download="${id}.${work.image.split(".").at(-1)}">画像ファイルを保存</a>` : ""}
+      ${work.image && !catalogAPI ? `<a href="${escape(work.image)}" download="${id}.${work.image.split(".").at(-1)}">画像ファイルを保存</a>` : ""}
       <a href="${escape(work.source_url)}" target="_blank" rel="noopener">資料館の掲載ページ</a>
       ${work.image_url ? `<a href="${escape(work.image_url)}" target="_blank" rel="noopener">資料館の公開画像</a>` : ""}
       ${work.other_image_url && !work.image ? '<p class="hint">収蔵品検索には別番号の画像が登録されています。この資料の画像欄には表示していません。</p>' : ""}
@@ -1226,7 +1307,15 @@ function selectScopes(isolated) {
 }
 
 async function initialize() {
-  const [catalog, review] = await Promise.all([request("/api/catalog"), request("/api/review")]);
+  if (catalogAPI) {
+    $("#editionLabel").textContent = "公開資料室";
+    $("#quarantineNotice").textContent = "資料館の「日本・東洋画」に該当しなかった卒業・修了作品です。公開目録と画像のリンクを確認できます。";
+    const exportLink = $("#reviewExport");
+    exportLink.href = "#";
+    exportLink.title = "このブラウザーの検討記録をJSONで書き出す";
+    exportLink.addEventListener("click", exportBrowserReview);
+  }
+  const [catalog, review] = await Promise.all([loadCatalog("catalog"), request("/api/review")]);
   state.works = prepareWorks(catalog.works);
   state.byId = new Map(state.works.map((work) => [work.id, work]));
   state.quarantineCount = catalog.quarantine_count;
@@ -1239,6 +1328,7 @@ async function initialize() {
   $("#heroImages").innerHTML = featured.slice(0, 3).map((id) => state.byId.get(id))
     .filter((work) => work?.image).map((work) => `<button class="hero-image" data-detail="${work.id}"
       aria-label="${escape(titleOf(work))}の資料詳細">${imageMarkup(work, true)}<span>${escape(titleOf(work))}</span></button>`).join("");
+  $("#heroImages").hidden = !$("#heroImages").childElementCount;
   $("#appMessage").hidden = true;
   updateCounts();
   bindEvents();

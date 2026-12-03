@@ -72,3 +72,23 @@
     python -X utf8 import_catalog.py --local-images "D:\受領画像" --credit "京都市立芸術大学芸術資料館提供"
 
 データの保管・移動にはアプリを終了してから data フォルダ全体をコピーしてください。目録は data/catalog.sqlite3、画像は data/images、候補・メモ・比較順・関係は data/research.sqlite3 にあります。「検討記録を保存」を選ぶと調査記録をJSONでも保存できます。アプリはこのPCのループバックアドレス（127.0.0.1）で動きます。
+
+## 公開資料室
+
+公開版は GitHub Pages で画面を配信し、Vercel の読み取り用 API から Neon に取り込んだ目録を取得します。検討候補・メモ・比較順・手動で記録した関係は閲覧しているブラウザー内に保存されます。「検討記録を保存」でJSONを書き出せます。
+
+作品詳細の「資料館の公開画像」は京都市立芸術大学芸術資料館の元画像を開きます。公開版の目録に含めるのは公開目録の項目と、元画像へのリンクや画素数など確認済みの画像情報です。ローカルの検討記録、受領画像、研究フォルダーは公開範囲外です。
+
+### 公開目録の更新
+
+ローカル目録の更新後、リポジトリのルートから公開用データを作成します。
+
+    python -X utf8 export_public_catalog.py --output data/public-catalog.json
+
+[資料館の掲載条件](https://libmuse.kcua.ac.jp/muse/guide/#image)を確認した資料だけページ内に表示する場合は、対象の資料番号を1行に1件記入したファイルを `--embed-list` で指定します。画像は閲覧者のブラウザーが資料館の元URLから直接取得します。指定しなかった資料も公開画像を確認できたものは詳細から元URLを開けます。
+
+Vercel にリンクした `server` フォルダーで初回に `npm ci` を実行し、次のコマンドで公開用の専用Neonデータベースに反映します。
+
+    npx vercel env run -- node import-catalog.js ../data/public-catalog.json
+
+APIを変更した場合は同じフォルダーから `npx vercel deploy --prod` を実行します。GitHub Pages の Actions 変数 `CATALOG_API_URL` には Vercel の公開 HTTPS URL を `/api/catalog` まで指定します。画面の変更は `main` にマージすると Pages に反映されます。
