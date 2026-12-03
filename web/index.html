@@ -105,13 +105,14 @@
     <div class="viewer-controls">
       <span id="viewerTitle"></span>
       <div class="viewer-actions">
+        <label class="checkbox" id="viewerMarginOption" hidden><input type="checkbox" id="viewerMargins">元の余白を表示</label>
         <button type="button" id="fitImage">全体</button><button type="button" id="zoomOut" aria-label="画像を縮小">−</button>
         <button type="button" id="actualImage">100%</button><button type="button" id="zoomIn" aria-label="画像を拡大">＋</button>
         <output id="zoomReadout"></output><button type="button" id="closeViewer">閉じる</button>
       </div>
     </div>
     <div id="viewerPan" class="viewer-pan" tabindex="0" aria-label="画像をスクロールして閲覧">
-      <div class="viewer-canvas"><img id="viewerImage" alt=""></div>
+      <div class="viewer-canvas"><div id="viewerViewport"><img id="viewerImage" alt=""></div></div>
     </div>
   </dialog>
 </body>
