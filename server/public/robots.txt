@@ -1,2 +1,8 @@
+# Let search crawlers read the X-Robots-Tag for page and image URLs.
+User-agent: Googlebot
+User-agent: Googlebot-Image
+User-agent: Bingbot
+Allow: /
+
 User-agent: *
 Disallow: /
