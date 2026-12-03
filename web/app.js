@@ -341,7 +341,7 @@ function openDetail(id) {
     ["備考", work.remark], ["受入", work.acquisition],
     ["画像の解像度", work.pixels ? `${work.pixels[0]} × ${work.pixels[1]} px` : ""],
     catalogAPI
-      ? ["画像の出典", work.image ? "京都市立芸術大学芸術資料館" : ""]
+      ? ["画像の出典", work.image ? work.image_credit || "京都市立芸術大学芸術資料館" : ""]
       : ["ローカル画像の出典", work.image_credit],
   ];
   $("#detailContent").innerHTML = `<div class="detail-layout">

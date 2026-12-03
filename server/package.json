@@ -2,8 +2,11 @@
   "name": "kcua-libmuse-catalog",
   "private": true,
   "type": "module",
-  "engines": {"node": "24.x"},
+  "engines": {
+    "node": "24.x"
+  },
   "dependencies": {
-    "@neondatabase/serverless": "^1.2.2"
+    "@neondatabase/serverless": "^1.2.2",
+    "@vercel/blob": "^2.9.0"
   }
 }

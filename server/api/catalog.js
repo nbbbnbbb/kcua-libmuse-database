@@ -64,8 +64,19 @@ export default {
         WHERE revision = ${revision} AND section = ${section} AND part = ${Number(part)}
           AND (${download === null} OR revision = (SELECT revision FROM catalog_manifest WHERE active))`;
       if (!chunk) return reply({error: "目録が更新されました。再読み込みしてください。"}, 404);
-      if (download !== null) return downloadImage(chunk.document.find((work) => work.id === download));
-      return reply(chunk.document, 200, "public, max-age=86400, immutable");
+      if (download !== null) {
+        const work = chunk.document.find((item) => item.id === download);
+        if (work?.image?.startsWith("/api/image?file=")) {
+          const target = new URL(work.image, request.url);
+          target.searchParams.set("download", work.id);
+          return new Response(null, {status: 302, headers: {Location: target.href, "Cache-Control": "no-store"}});
+        }
+        return downloadImage(work);
+      }
+      const works = chunk.document.map((work) => work.image?.startsWith("/api/image?file=")
+        ? {...work, image: new URL(work.image, request.url).href}
+        : work);
+      return reply(works, 200, "public, max-age=86400, immutable");
     } catch (error) {
       console.error("Catalog database read failed", error.code ?? error.name);
       return reply({error: "目録を読み込めませんでした。少し時間をおいて再読み込みしてください。"}, 503);
