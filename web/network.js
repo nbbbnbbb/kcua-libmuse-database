@@ -405,7 +405,7 @@ function networkAsset(work, scale) {
   if (!work.image) return `<div class="network-picture network-missing"${frame} title="${escape(work.image_status)}">
     <span aria-hidden="true">—</span></div><p class="network-image-note">${escape(imageStatus(work))}</p>${missing}`;
   return `<button type="button" class="network-picture"${frame} data-viewer="${work.id}" aria-label="${escape(titleOf(work))}の画像を拡大">
-    ${measured ? comparableImage(work, false) : imageMarkup(work)}
+    ${imageMarkup(work)}
   </button>${missing}`;
 }
 

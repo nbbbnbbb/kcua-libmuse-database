@@ -18,7 +18,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote_plus, urljoin, urlsplit
 from urllib.request import Request, urlopen
 
-from PIL import Image
+from PIL import Image, ImageChops
 
 
 ROOT = Path(__file__).resolve().parent
@@ -50,6 +50,7 @@ LABELS = {
 }
 IMAGE_NAME = re.compile(r"/muse/cgi-bin/opac/[\w-]+\.(?:jpg|jpeg|png|gif|webp)", re.I)
 FORMATS = {"JPEG": "jpg", "PNG": "png", "GIF": "gif", "WEBP": "webp"}
+MARGIN_INDEX_VERSION = "2"
 # Source files nophoto.jpg and nocopyright.jpg, even if returned under another filename.
 PLACEHOLDER_DIGESTS = {
     "001b4572765664d79e789f22665f8b7f196f9d258f26f998f77935ed66c562bd",
@@ -380,25 +381,44 @@ def download_images(skip_prior_missing=False):
         return len(failures)
 
 
+def content_extent(projection):
+    density = list(projection.getdata())
+    length = len(density)
+    # Require two adjacent lines with visible content so isolated dust does not set the crop.
+    edges = [index for index in range(length - 1) if min(density[index:index + 2]) >= 2]
+    if not edges or edges[-1] + 2 - edges[0] < max(5, length * 0.03):
+        return None
+    start, end = edges[0], edges[-1] + 2
+    minimum_band = max(4, round(length * 0.01))
+    return (start - 2 if start >= minimum_band else 0,
+            end + 2 if length - end >= minimum_band else length)
+
+
 def margins(path):
     with Image.open(path) as image:
+        if getattr(image, "is_animated", False) or image.getexif().get(274, 1) != 1:
+            return None
         width, height = image.size
-        sample = image.convert("L")
-        sample.thumbnail((800, 800))
-        box = sample.point(lambda value: 255 if value < 249 else 0).getbbox()
-    if box is None:
-        return None
-    left, top, right, bottom = box
+        if "A" in image.getbands() or "transparency" in image.info:
+            rgba = image.convert("RGBA")
+            sample = Image.new("RGB", image.size, "white")
+            sample.paste(rgba, mask=rgba.getchannel("A"))
+        else:
+            sample = image.convert("RGB")
+        sample.thumbnail((800, 800), Image.Resampling.BOX)
+
+    red, green, blue = sample.split()
+    darkest = ImageChops.darker(ImageChops.darker(red, green), blue)
+    mask = darkest.point(lambda value: 255 if value < 246 else 0)
     sample_width, sample_height = sample.size
-    # Require white bands on both opposing edges and approximately centered content.
-    horizontal = min(left, sample_width - right) >= sample_width * 0.018 and abs(left + right - sample_width) <= sample_width * 0.06
-    vertical = min(top, sample_height - bottom) >= sample_height * 0.018 and abs(top + bottom - sample_height) <= sample_height * 0.06
-    if not horizontal and not vertical:
+    horizontal = content_extent(mask.resize((sample_width, 1), Image.Resampling.BOX))
+    vertical = content_extent(mask.resize((1, sample_height), Image.Resampling.BOX))
+    if not horizontal or not vertical:
         return None
-    if not horizontal:
-        left, right = 0, sample_width
-    if not vertical:
-        top, bottom = 0, sample_height
+    left, right = horizontal
+    top, bottom = vertical
+    if (left, top, right, bottom) == (0, 0, sample_width, sample_height):
+        return None
     return [round(left * width / sample_width), round(top * height / sample_height),
             round(right * width / sample_width), round(bottom * height / sample_height)]
 
@@ -430,18 +450,25 @@ def add_local_images(directory, credit):
 
 def index_margins():
     with closing(connect()) as db, db:
+        db.execute("BEGIN IMMEDIATE")
         db.execute("CREATE TABLE IF NOT EXISTS image_bounds (file TEXT PRIMARY KEY, bounds TEXT NOT NULL)")
+        version = db.execute("SELECT value FROM metadata WHERE key = 'margin_index_version'").fetchone()
+        refresh = version != (MARGIN_INDEX_VERSION,)
         table_names = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
         query = "SELECT file FROM images"
         if "local_images" in table_names:
             query += " UNION SELECT file FROM local_images"
-        indexed = {row[0] for row in db.execute("SELECT file FROM image_bounds")}
-        files = [row[0] for row in db.execute(query) if row[0] not in indexed]
+        indexed = set() if refresh else {row[0] for row in db.execute("SELECT file FROM image_bounds")}
+        files = [row[0] for row in db.execute(query)
+                 if row[0] not in indexed and (DATA / "images" / row[0]).is_file()]
         with ThreadPoolExecutor(max_workers=4) as pool:
             paths = [DATA / "images" / file for file in files]
             rows = [(file, json.dumps(bounds)) for file, bounds in zip(files, pool.map(margins, paths))]
+        if refresh:
+            db.execute("DELETE FROM image_bounds")
+            db.execute("INSERT OR REPLACE INTO metadata VALUES ('margin_index_version', ?)", (MARGIN_INDEX_VERSION,))
         db.executemany("INSERT INTO image_bounds VALUES (?, ?)", rows)
-    print(f"比較用の余白を調査: {len(files):,} ファイル", flush=True)
+    print(f"表示用の余白を調査: {len(files):,} ファイル", flush=True)
 
 
 def main():

@@ -30,7 +30,7 @@ const relationKinds = ["模写・原本", "師弟・指導", "構図・モチー
 
 const state = {
   route: "", works: [], byId: new Map(), notes: {}, compare: [], relations: [],
-  category: "すべて", shown: pageSize, detailId: "", scale: null, viewerScale: 1,
+  category: "すべて", shown: pageSize, detailId: "", scale: null, viewerScale: 1, viewerWork: null,
   focus: "", relationDraft: {}, showMargins: false, queue: Promise.resolve(),
   galleryView: "gallery", gallerySettings: {},
   quarantine: null, quarantineById: new Map(), quarantineCount: 0, quarantinePending: null, quarantineError: "",
@@ -168,10 +168,28 @@ function updateCounts() {
   $("#compareCount").textContent = number.format(state.compare.filter((id) => state.byId.has(id)).length);
 }
 
-function imageMarkup(work, eager = false) {
-  return work.image
-    ? `<img src="${escape(work.image)}" alt="" decoding="async" loading="${eager ? "eager" : "lazy"}" data-work-image="${work.id}">`
-    : `<span class="no-image">${escape(imageStatus(work))}</span>`;
+function cropBounds(work) {
+  if (!work?.image_bounds || !work.pixels) return null;
+  const [left, top, right, bottom] = work.image_bounds;
+  const [width, height] = work.pixels;
+  return [left, top, right, bottom].every(Number.isFinite)
+    && left >= 0 && top >= 0 && right > left && right <= width && bottom > top && bottom <= height
+    ? work.image_bounds : null;
+}
+
+function imageMarkup(work, eager = false, showMargins = false) {
+  if (!work.image) return `<span class="no-image">${escape(imageStatus(work))}</span>`;
+  const image = `<img src="${escape(work.image)}" alt="" decoding="async" loading="${eager ? "eager" : "lazy"}" data-work-image="${work.id}">`;
+  const bounds = showMargins ? null : cropBounds(work);
+  if (!bounds) return image;
+  const [left, top, right, bottom] = bounds;
+  const [width, height] = work.pixels;
+  const croppedWidth = right - left;
+  const croppedHeight = bottom - top;
+  return `<span class="artwork-window" style="--crop-ratio:${croppedWidth / croppedHeight}">
+    <span class="artwork-crop" style="--image-width:${100 * width / croppedWidth}%;--image-height:${100 * height / croppedHeight}%;
+      --image-left:${-100 * left / croppedWidth}%;--image-top:${-100 * top / croppedHeight}%">${image}</span>
+  </span>`;
 }
 
 function imageStatus(work) {
@@ -339,7 +357,7 @@ function openDetail(id) {
     ["資料の属性", work.attribute], ["法量", display(work.size_label, "法量の記載なし")],
     ["形態・員数", work.form], ["技法", work.technique], ["材質", work.material],
     ["備考", work.remark], ["受入", work.acquisition],
-    ["画像の解像度", work.pixels ? `${work.pixels[0]} × ${work.pixels[1]} px` : ""],
+    ["元画像の解像度", work.pixels ? `${work.pixels[0]} × ${work.pixels[1]} px` : ""],
     catalogAPI
       ? ["画像の出典", work.image ? work.image_credit || "京都市立芸術大学芸術資料館" : ""]
       : ["ローカル画像の出典", work.image_credit],
@@ -376,9 +394,18 @@ function openDetail(id) {
   if (!$("#detailDialog").open) $("#detailDialog").showModal();
 }
 
+function viewerBounds(image) {
+  const work = state.viewerWork;
+  const matches = work?.pixels?.[0] === image.naturalWidth && work.pixels[1] === image.naturalHeight;
+  const bounds = matches && !$("#viewerMargins").checked ? cropBounds(work) : null;
+  return bounds || [0, 0, image.naturalWidth, image.naturalHeight];
+}
+
 function zoomViewer(scale) {
   const image = $("#viewerImage");
   if (!image.naturalWidth) return;
+  const [left, top, right, bottom] = viewerBounds(image);
+  const viewport = $("#viewerViewport");
   const pan = $("#viewerPan");
   const previous = state.viewerScale;
   const x = (pan.scrollLeft + pan.clientWidth / 2) / Math.max(pan.scrollWidth, 1);
@@ -386,6 +413,11 @@ function zoomViewer(scale) {
   state.viewerScale = Math.min(5, Math.max(0.03, scale));
   image.style.width = `${image.naturalWidth * state.viewerScale}px`;
   image.style.height = `${image.naturalHeight * state.viewerScale}px`;
+  image.style.left = `${-left * state.viewerScale}px`;
+  image.style.top = `${-top * state.viewerScale}px`;
+  viewport.style.width = `${(right - left) * state.viewerScale}px`;
+  viewport.style.height = `${(bottom - top) * state.viewerScale}px`;
+  $("#viewerTitle").textContent = `${titleOf(state.viewerWork)}　${right - left} × ${bottom - top} px`;
   $("#zoomReadout").textContent = `${Math.round(state.viewerScale * 100)}%`;
   if (previous !== state.viewerScale) {
     pan.scrollLeft = Math.max(0, x * pan.scrollWidth - pan.clientWidth / 2);
@@ -396,18 +428,21 @@ function zoomViewer(scale) {
 function fitViewer() {
   const image = $("#viewerImage");
   const pan = $("#viewerPan");
-  if (image.naturalWidth) zoomViewer(Math.min(1, (pan.clientWidth - 14) / image.naturalWidth,
-    (pan.clientHeight - 14) / image.naturalHeight));
+  if (!image.naturalWidth) return;
+  const [left, top, right, bottom] = viewerBounds(image);
+  zoomViewer(Math.min(1, (pan.clientWidth - 14) / (right - left), (pan.clientHeight - 14) / (bottom - top)));
 }
 
 function openViewer(id) {
   const work = visibleWork(id);
   if (!work?.image) return;
+  state.viewerWork = work;
   const image = $("#viewerImage");
-  image.style.width = "";
-  image.style.height = "";
+  $("#viewerViewport").removeAttribute("style");
+  $("#viewerMargins").checked = false;
+  $("#viewerMarginOption").hidden = !cropBounds(work);
   image.alt = titleOf(work);
-  $("#viewerTitle").textContent = `${titleOf(work)}　${work.pixels.join(" × ")} px`;
+  $("#viewerTitle").textContent = titleOf(work);
   $("#zoomReadout").textContent = "";
   if (!$("#viewer").open) $("#viewer").showModal();
   image.src = work.image;
@@ -552,7 +587,7 @@ function measuredBoxStyle(work) {
 function dimensionCard(work, key, highlighted, movable) {
   const reason = comparisonReason(work);
   const size = reason ? "" : `style="${measuredBoxStyle(work)}"`;
-  const picture = reason ? imageMarkup(work) : comparableImage(work);
+  const picture = imageMarkup(work, false, state.showMargins);
   const label = escape(`${titleOf(work)}のフルサイズ画像`);
   const positionName = escape(`${titleOf(work)}の配置`);
   return `<article class="dimension-card${highlighted === work.id ? " is-highlight" : ""}" data-dimension-card="${work.id}">
@@ -766,30 +801,10 @@ function comparisonReason(work) {
   return "";
 }
 
-function comparableImage(work, showMargins = state.showMargins) {
-  const bounds = work.image_bounds;
-  if (showMargins || !bounds || !work.pixels) return imageMarkup(work);
-  const [left, top, right, bottom] = bounds;
-  const [width, height] = work.pixels;
-  const croppedWidth = right - left;
-  const croppedHeight = bottom - top;
-  const ratio = croppedWidth / croppedHeight;
-  const measuredRatio = work.width / work.height;
-  const difference = Math.abs(Math.log(measuredRatio / ratio));
-  const originalDifference = Math.abs(Math.log(measuredRatio / (width / height)));
-  if (difference > 0.15 || difference >= originalDifference) return imageMarkup(work);
-  return `<span class="artwork-window" style="--crop-ratio:${ratio}">
-    <span class="artwork-crop" style="--image-width:${100 * width / croppedWidth}%;--image-height:${100 * height / croppedHeight}%;
-      --image-left:${-100 * left / croppedWidth}%;--image-top:${-100 * top / croppedHeight}%">
-      ${imageMarkup(work)}
-    </span>
-  </span>`;
-}
-
 function comparisonItem(work, index, total) {
   const attrs = `aria-label="${escape(titleOf(work))}のフルサイズ画像" style="${measuredBoxStyle(work)}"`;
   const box = work.image
-    ? `<button type="button" class="measure-box" data-viewer="${work.id}" ${attrs}>${comparableImage(work)}</button>`
+    ? `<button type="button" class="measure-box" data-viewer="${work.id}" ${attrs}>${imageMarkup(work, false, state.showMargins)}</button>`
     : `<div class="measure-box" ${attrs}>${imageMarkup(work)}</div>`;
   return `<article class="compare-item" style="--item-width:calc(${work.width} * var(--dimension-unit))">
     ${box}<div class="compare-caption">
@@ -835,13 +850,13 @@ function renderCompare() {
     ${measured.length ? `${sizeSlider("compareScale", "縮尺", scale, dimensionScaleRange, scaleLabel(scale))}
       <button type="button" id="autoScale">画面に合わせる</button>
       ${dimensionRuler(scale)}` : ""}
-    ${measured.some((work) => work.image_bounds) ? `<label class="checkbox"><input type="checkbox" data-dimension-control="showMargins" ${state.showMargins ? "checked" : ""}>配信画像の余白を表示</label>` : ""}
+    ${items.some(cropBounds) ? `<label class="checkbox"><input type="checkbox" data-dimension-control="showMargins" ${state.showMargins ? "checked" : ""}>配信画像の余白を表示</label>` : ""}
   </div>
   ${wrapped ? `<div class="compare-strip" tabindex="0" role="region" aria-label="作品の寸法比較">
     ${measured.length ? `<div class="compare-row">${measured.map((work, index) => comparisonItem(work, index, measured.length)).join("")}</div>` : ""}
     ${unmeasured.length ? `<div class="compare-unscaled"><h3>寸法要確認</h3>
     <div class="gallery-grid">${unmeasured.map((work, index) => `<article class="card">
-      <button class="card-picture" data-detail="${work.id}">${imageMarkup(work)}</button>
+      <button class="card-picture" data-detail="${work.id}">${imageMarkup(work, false, state.showMargins)}</button>
       <div class="card-body"><h3 class="card-title">${detailButton(work)}</h3>
       <p class="hint">${escape(comparisonReason(work))}</p>${compareControls(work, index, unmeasured.length)}</div>
     </article>`).join("")}</div></div>` : ""}
@@ -849,7 +864,7 @@ function renderCompare() {
   if (!wrapped) renderDimensionBoard($("#compareBoard"), items, "compare", dimensions.compareLayout);
   const canvas = content.querySelector(".compare-strip, .dimension-board");
   if (measured.length) {
-    notes.innerHTML = '<p class="result-line">枠は資料館の法量。対称な白い余白を検出できた画像は表示時に調整します。画像を選ぶと公開ファイル全体を確認できます。</p>';
+    notes.innerHTML = '<p class="result-line">枠は資料館の法量に基づきます。画像は検出した白い余白を除いて表示します。</p>';
     const maxHeight = Math.max(...measured.map((work) => work.height));
     const maxWidth = Math.max(...measured.map((work) => work.width));
     fitComparison = () => {
@@ -1279,7 +1294,7 @@ function bindEvents() {
     const replacement = document.createElement("span");
     replacement.className = "no-image";
     replacement.textContent = "画像を読み込めません";
-    event.target.replaceWith(replacement);
+    (event.target.closest(".artwork-window") || event.target).replaceWith(replacement);
   }, true);
   $("#moreFilters").addEventListener("click", () => {
     $("#extraFilters").hidden = !$("#extraFilters").hidden;
@@ -1296,6 +1311,7 @@ function bindEvents() {
   $("#closeViewer").addEventListener("click", () => $("#viewer").close());
   $("#viewerImage").addEventListener("load", fitViewer);
   $("#viewerImage").addEventListener("error", () => toast("画像を読み込めません。"));
+  $("#viewerMargins").addEventListener("change", fitViewer);
   $("#fitImage").addEventListener("click", fitViewer);
   $("#actualImage").addEventListener("click", () => zoomViewer(1));
   $("#zoomIn").addEventListener("click", () => zoomViewer(state.viewerScale * 1.25));
@@ -1338,7 +1354,7 @@ async function initialize() {
   selectScopes(false);
   $("#heroImages").innerHTML = featured.slice(0, 3).map((id) => state.byId.get(id))
     .filter((work) => work?.image).map((work) => `<button class="hero-image" data-detail="${work.id}"
-      aria-label="${escape(titleOf(work))}の資料詳細">${imageMarkup(work, true)}<span>${escape(titleOf(work))}</span></button>`).join("");
+      aria-label="${escape(titleOf(work))}の資料詳細">${imageMarkup(work, true)}<span class="hero-title">${escape(titleOf(work))}</span></button>`).join("");
   $("#heroImages").hidden = !$("#heroImages").childElementCount;
   $("#appMessage").hidden = true;
   updateCounts();
