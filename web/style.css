@@ -78,6 +78,8 @@ main {
 }
 
 .hero { display: grid; grid-template-columns: minmax(310px, 1fr) minmax(0, 1.35fr); min-height: 246px; background: #293e36; color: #f6f4e9; overflow: hidden; border-radius: .6rem; }
+.hero:has(.hero-images[hidden]) { grid-template-columns: 1fr; }
+.local-state b { font-weight: inherit; }
 .hero-content { padding: 1.75rem clamp(1.25rem, 3vw, 3rem); align-self: center; }
 .eyebrow { margin-bottom: .75rem; color: #cedbd0; font-size: .8rem; letter-spacing: .07em; }
 .hero h1 { font-size: clamp(2.05rem, 4vw, 3.75rem); letter-spacing: .055em; line-height: 1.15; }

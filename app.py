@@ -33,6 +33,7 @@ STATIC = {
     "/timeline.js": ROOT / "web" / "timeline.js",
 }
 IMAGE_PATH = re.compile(r"/images/([a-f0-9]{64}\.(?:jpg|png|gif|webp))")
+MUSEUM_IMAGE = re.compile(r"https://libmuse\.kcua\.ac\.jp/muse/cgi-bin/opac/(\d+)\.(?:jpe?g|png|gif|webp)", re.I)
 NOTE_PATH = re.compile(r"/api/notes/(\d+)")
 RELATION_PATH = re.compile(r"/api/relations/(\d+)")
 RELATION_TYPES = ("模写・原本", "師弟・指導", "構図・モチーフ", "技法・画材", "同時代・同課程", "その他")
@@ -78,7 +79,7 @@ def initialize():
         """)
 
 
-def read_catalog(*, quarantined=False):
+def read_catalog(*, quarantined=False, public=False, embed_ids=frozenset()):
     failure_file = DATA / "image-errors.txt"
     failures = {}
     if failure_file.is_file():
@@ -94,7 +95,7 @@ def read_catalog(*, quarantined=False):
         metadata = dict(db.execute("SELECT key, value FROM metadata"))
         tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
         local = ({row["id"]: row for row in db.execute("SELECT * FROM local_images")}
-                 if "local_images" in tables else {})
+                 if not public and "local_images" in tables else {})
         margins = ({file: json.loads(bounds) for file, bounds in db.execute("SELECT file, bounds FROM image_bounds")}
                    if "image_bounds" in tables else {})
         join = """
@@ -116,10 +117,24 @@ def read_catalog(*, quarantined=False):
             reference = work["image_url"]
             if reference and Path(urlsplit(reference).path).stem != work["id"]:
                 work.update(image_url="", other_image_url=reference, image_status="別資料・代表画像の参照")
-            public = row if work["image_url"] else None
-            available = local.get(work["id"], public)
+            if public:
+                reference = work.pop("image_url")
+                match = MUSEUM_IMAGE.fullmatch(reference)
+                if reference in failures:
+                    work["image_status"] = failures[reference]
+                if match and match[1] == work["id"] and row["file"]:
+                    work["image_url"] = reference
+                    work["pixels"] = [row["width"], row["height"]]
+                    if work["id"] in embed_ids:
+                        work["image"] = reference
+                        if bounds := margins.get(row["file"]):
+                            work["image_bounds"] = bounds
+                rows.append(work)
+                continue
+            downloaded = row if work["image_url"] else None
+            available = local.get(work["id"], downloaded)
             if available and available["file"] and not (DATA / "images" / available["file"]).is_file():
-                available = public
+                available = downloaded
             if available and available["file"] and (DATA / "images" / available["file"]).is_file():
                 work.update(image="/images/" + available["file"], pixels=[available["width"], available["height"]])
                 if "credit" in available.keys():

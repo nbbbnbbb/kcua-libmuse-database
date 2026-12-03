@@ -1,0 +1,9 @@
+{
+  "name": "kcua-libmuse-catalog",
+  "private": true,
+  "type": "module",
+  "engines": {"node": "24.x"},
+  "dependencies": {
+    "@neondatabase/serverless": "^1.2.2"
+  }
+}

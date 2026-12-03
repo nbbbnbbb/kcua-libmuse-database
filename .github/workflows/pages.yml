@@ -1,0 +1,54 @@
+name: Deploy public catalog
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: catalog-pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9ae92b16b8254a0d # v6
+      - name: Build public catalog
+        env:
+          CATALOG_API_URL: ${{ vars.CATALOG_API_URL }}
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          import re
+          import shutil
+
+          api = os.environ["CATALOG_API_URL"]
+          if not re.fullmatch(r"https://[a-zA-Z0-9.-]+/api/catalog", api):
+              raise SystemExit("Set CATALOG_API_URL to the HTTPS /api/catalog endpoint.")
+          shutil.copytree("web", "_site")
+          page = Path("_site/index.html")
+          html = page.read_text(encoding="utf-8")
+          marker = '<meta name="kcua-catalog-api" content="">'
+          if marker not in html:
+              raise SystemExit("The catalog API configuration marker is missing.")
+          page.write_text(html.replace(marker, f'<meta name="kcua-catalog-api" content="{api}">'), encoding="utf-8")
+          PY
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11c49c9 # v5
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5
