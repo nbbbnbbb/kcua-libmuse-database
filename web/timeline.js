@@ -15,6 +15,7 @@ const timeline = {
   step: 5, group: "すべて", imagesOnly: false, showRanges: true, tracks: Object.keys(timelineTracks),
   anchor: 1910, opened: new Map(), collapsed: new Set(), priority: "image",
   undatedShown: 16, undatedOpen: false, scrollLeft: null,
+  selectedTags: new Map(), tagOptions: new Map(),
 };
 const timelinePage = defaultTimelinePeriod.shown;
 const chronologyById = new Map(chronologyEvents.map((event) => [event.id, event]));
@@ -70,7 +71,8 @@ function saveTimeline() {
 }
 
 function timelineWorks() {
-  const key = `${timeline.group}:${timeline.imagesOnly}:${timeline.priority}`;
+  const tags = [...timeline.selectedTags.keys()];
+  const key = JSON.stringify([timeline.group, timeline.imagesOnly, timeline.priority, tags]);
   if (timelineIndex?.key === key) return timelineIndex;
   const years = new Map();
   const spans = [];
@@ -78,6 +80,7 @@ function timelineWorks() {
   for (const work of state.works) {
     if (timeline.group !== "すべて" && !work.groups.includes(timeline.group)) continue;
     if (timeline.imagesOnly && !work.image) continue;
+    if (!matchesTags(work, tags)) continue;
     if (work.first_year === null) undated.push(work);
     else if (work.first_year !== work.last_year) spans.push(work);
     else {
@@ -171,7 +174,8 @@ function chronologyPeriodBody(body, from, to, details) {
   }
   body.innerHTML = `${event ? timelineEventDetail(event, details) : ""}
     <h3 class="chrono-stack-title">${start === end ? `${start}年の資料` : "この期間の資料"} <span>${number.format(first.length)}件</span></h3>
-    ${exact.length ? list(exact, "exact") : '<p class="chrono-empty">制作年をこの期間に特定できる資料はありません。</p>'}
+    ${exact.length ? list(exact, "exact") : `<p class="chrono-empty">${timeline.selectedTags.size
+      ? "条件に合う単年の資料はありません。" : "制作年をこの期間に特定できる資料はありません。"}</p>`}
     ${details.shown < first.length ? `<button type="button" class="chrono-more" data-chrono-more="${from}">資料をさらに表示</button>` : ""}
     ${matching.length ? `<details class="chrono-ranges" ${details.rangesOpen ? "open" : ""} data-chrono-ranges="${from}">
       <summary>年代幅が重なる資料 ${number.format(matching.length)}件</summary>
@@ -257,6 +261,15 @@ function displayUndatedWorks() {
   $("#chronoUndatedMore").hidden = !timeline.undatedOpen || undated.length <= timeline.undatedShown;
 }
 
+function renderTimelineTagFilters() {
+  let works = [];
+  if (!$("#chronoTagFilters").hidden) {
+    const {years, spans, undated} = timelineWorks();
+    works = [...years.values()].flat().concat(undated, timeline.showRanges ? spans : []);
+  }
+  renderTagFilters(works, "chrono");
+}
+
 function renderTimeline() {
   const {min, max} = timelineYearRange();
   const previous = $("#chronoScroll");
@@ -305,6 +318,7 @@ function renderTimeline() {
     scroll.scrollLeft = timeline.scrollLeft;
   }
   displayUndatedWorks();
+  renderTimelineTagFilters();
 }
 
 function resizeTimelineWorks(size) {
@@ -395,6 +409,11 @@ function gotoTimelineYear(year, work = null) {
     }
     if (timeline.imagesOnly && !work.image) {
       timeline.imagesOnly = false;
+      redrawControls = true;
+    }
+    if (!matchesTags(work, [...timeline.selectedTags.keys()])) {
+      timeline.selectedTags.clear();
+      $("#chronoTagQuery").value = "";
       redrawControls = true;
     }
     delete active.event;
@@ -499,4 +518,5 @@ function handleTimelineChange(input) {
   saveTimeline();
   drawTimelineAxis();
   displayUndatedWorks();
+  renderTimelineTagFilters();
 }
