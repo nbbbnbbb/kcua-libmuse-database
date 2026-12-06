@@ -25,7 +25,8 @@ const featured = ["137620165000", "201880001000", "114240001000", "116030001000"
 const pageSize = 32;
 const filterFields = ["search", "sort", "scope", "yearFrom", "yearTo", "tagQuery"];
 const galleryRoutes = ["gallery", "shortlist", "quarantine"];
-const subjectTags = ["動物", "人物", "風景", "植物"];
+const mainTags = ["動物", "人物", "風景", "植物", "仏教", "建築", "文様", "道具", "芸能", "京都",
+  "写生", "模写", "図案", "墨画", "屏風"];
 const blankNote = {shortlisted: false, tags: [], note: ""};
 const relationKinds = ["模写・原本", "師弟・指導", "構図・モチーフ", "技法・画材", "同時代・同課程", "その他"];
 
@@ -34,7 +35,7 @@ const state = {
   category: "すべて", shown: pageSize, detailId: "", scale: null, viewerScale: 1, viewerWork: null,
   focus: "", relationDraft: {}, showMargins: false, queue: Promise.resolve(),
   galleryView: "gallery", gallerySettings: {},
-  selectedTags: new Map(), tagOptions: [], tagSearch: null,
+  selectedTags: new Map(), tagOptions: new Map(), tagSearch: null,
   quarantine: null, quarantineById: new Map(), quarantineCount: 0, quarantinePending: null, quarantineError: "",
 };
 
@@ -208,14 +209,14 @@ function card(work, index) {
   const note = noteOf(work.id);
   const isSelected = selected(work.id);
   const isolated = state.route === "quarantine";
-  const subjects = subjectTags.filter((tag) => work.catalogTags.has(tag));
+  const cardTags = mainTags.filter((tag) => work.catalogTags.has(tag));
   return `<article class="card" data-card="${work.id}">
     <button class="card-picture" data-detail="${work.id}" aria-label="${escape(titleOf(work))}の資料詳細">${imageMarkup(work, index < 8)}</button>
     <div class="card-body">
       <div class="card-meta">${tagsOf(work)}<span>${escape(dateOf(work))}</span></div>
       <h3 class="card-title">${detailButton(work)}</h3>
       <p class="card-artist">${escape(artistOf(work))}</p>
-      ${subjects.length ? `<div class="tag-list">${subjects.map(browseTag).join("")}</div>` : ""}
+      ${cardTags.length ? `<div class="tag-list">${cardTags.map(browseTag).join("")}</div>` : ""}
       ${note.tags.length ? `<p class="card-meta">${escape(note.tags.join("・"))}</p>` : ""}
       ${isolated ? "" : `<div class="card-controls">
         <button type="button" data-shortlist="${work.id}" aria-pressed="${note.shortlisted}">${note.shortlisted ? "候補に保存済み" : "候補に追加"}</button>
@@ -263,7 +264,11 @@ function tagOption(key, label, count) {
 
 function renderTagOptions() {
   const query = tagKey($("#tagQuery").value);
-  const visible = state.tagOptions.filter(([key]) => !subjectTags.includes(key) && key.includes(query));
+  const major = mainTags.filter((tag) => tag.includes(query));
+  const visible = [...state.tagOptions].filter(([key]) => !mainTags.includes(key) && key.includes(query));
+  $("#mainTags").hidden = !major.length;
+  $("#mainTags").innerHTML = major.map((tag) => tagOption(tag, tag, state.tagOptions.get(tag)?.count || 0)).join("");
+  $("#tagOptions").hidden = !visible.length && Boolean(major.length);
   $("#tagOptions").innerHTML = visible.map(([key, {label, count}]) => tagOption(key, label, count)).join("") ||
     '<p class="hint">該当するタグはありません。</p>';
 }
@@ -281,8 +286,7 @@ function renderTagFilters(works) {
       else counts.set(key, {label, count: 1});
     }
   }
-  state.tagOptions = [...counts].sort(([, a], [, b]) => b.count - a.count || a.label.localeCompare(b.label, "ja"));
-  $("#subjectTags").innerHTML = subjectTags.map((tag) => tagOption(tag, tag, counts.get(tag)?.count || 0)).join("");
+  state.tagOptions = new Map([...counts].sort(([, a], [, b]) => b.count - a.count || a.label.localeCompare(b.label, "ja")));
   renderTagOptions();
 }
 
