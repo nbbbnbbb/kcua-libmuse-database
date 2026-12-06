@@ -19,6 +19,8 @@ from urllib.parse import urlsplit
 from urllib.request import urlopen
 import webbrowser
 
+from catalog_tags import catalog_tags
+
 
 ROOT = Path(__file__).resolve().parent
 DATA = ROOT / "data"
@@ -114,6 +116,7 @@ def read_catalog(*, quarantined=False, public=False, embed_ids=frozenset()):
             if is_quarantined != quarantined:
                 continue
             scope_counts.update(scopes)
+            work["catalog_tags"] = catalog_tags(work)
             reference = work["image_url"]
             if reference and Path(urlsplit(reference).path).stem != work["id"]:
                 work.update(image_url="", other_image_url=reference, image_status="別資料・代表画像の参照")

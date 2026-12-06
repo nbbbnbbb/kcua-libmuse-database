@@ -16,7 +16,7 @@ PUBLIC_FIELDS = (
     "id", "title", "artist", "remark", "material", "technique", "form",
     "date_label", "acquisition", "size_label", "attribute", "scopes", "source_url",
     "image_url", "image_status", "other_image_url", "image", "pixels", "image_bounds", "image_credit",
-    "first_year", "last_year", "year_kind", "height", "width",
+    "first_year", "last_year", "year_kind", "height", "width", "catalog_tags",
 )
 
 

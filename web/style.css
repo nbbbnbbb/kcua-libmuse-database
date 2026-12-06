@@ -110,6 +110,15 @@ main {
 .extra-filters { align-items: end; padding: .85rem; border: 1px solid var(--line); border-radius: .45rem; }
 .extra-filters label { display: grid; gap: .28rem; min-width: 0; }
 .extra-filters input { width: 9rem; }
+.tag-filters { display: grid; gap: .65rem; margin-top: .7rem; padding: .85rem; border: 1px solid var(--line); border-radius: .45rem; }
+.tag-list { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; overflow-wrap: anywhere; }
+.tag-list .tag { min-height: 2rem; max-width: 100%; white-space: normal; }
+.tag-list small { padding-inline-start: .35rem; font-variant-numeric: tabular-nums; }
+.tag-list .tag[aria-pressed="true"], .selected-tags .tag { background: var(--green); color: var(--white); }
+.tag-query { max-width: 24rem; }
+.tag-options { max-height: 11.5rem; overflow: auto; align-content: start; }
+.selected-tags { margin-top: .65rem; }
+.detail-tags { margin: .75rem 0; }
 .result-line { margin: .8rem 0 .65rem; }
 .gallery-grid {
   --gallery-columns: 4; --gallery-gap: .85rem;

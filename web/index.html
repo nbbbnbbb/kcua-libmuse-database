@@ -64,7 +64,15 @@
               <option value="measured">寸法がわかる資料を優先</option>
             </select>
           </label>
+          <button type="button" id="tagFiltersToggle" class="quiet" aria-expanded="false" aria-controls="tagFilters">タグで絞り込む</button>
           <button type="button" id="moreFilters" class="quiet" aria-expanded="false" aria-controls="extraFilters">詳細条件</button>
+        </div>
+        <div id="selectedTags" class="tag-list selected-tags" aria-label="選択中のタグ" hidden></div>
+        <div id="tagFilters" class="tag-filters" hidden>
+          <p class="hint">選んだタグがすべて付いている作品を表示します。</p>
+          <div id="subjectTags" class="tag-list" aria-label="主題"></div>
+          <label class="form-stack tag-query">タグ名を探す<input type="search" id="tagQuery" placeholder="例　橋、鶏、屏風"></label>
+          <div id="tagOptions" class="tag-list tag-options" aria-label="絞り込みに使えるタグ"></div>
         </div>
         <div id="extraFilters" class="extra-filters" hidden>
           <label>コレクション<select id="scope"><option value="">指定なし</option></select></label>
