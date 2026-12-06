@@ -256,29 +256,36 @@ function matchesTags(work, selected) {
   return selected.every((key) => tags.has(key));
 }
 
-function tagOption(key, label, count) {
-  const active = state.selectedTags.has(key);
+const tagFilterId = (prefix, name) => prefix ? prefix + name[0].toUpperCase() + name.slice(1) : name;
+const tagFilterField = (prefix, name) => document.getElementById(tagFilterId(prefix, name));
+const tagFilterState = (prefix) => prefix ? timeline : state;
+
+function tagOption(active, label, count) {
   return `<button type="button" class="tag" data-select-tag="${escape(label)}" aria-pressed="${active}"
     ${!count && !active ? "disabled" : ""}>${escape(label)}<small>${number.format(count)}</small></button>`;
 }
 
-function renderTagOptions() {
-  const query = tagKey($("#tagQuery").value);
+function renderTagOptions(prefix = "") {
+  const {selectedTags, tagOptions} = tagFilterState(prefix);
+  const query = tagKey(tagFilterField(prefix, "tagQuery").value);
   const major = mainTags.filter((tag) => tag.includes(query));
-  const visible = [...state.tagOptions].filter(([key]) => !mainTags.includes(key) && key.includes(query));
-  $("#mainTags").hidden = !major.length;
-  $("#mainTags").innerHTML = major.map((tag) => tagOption(tag, tag, state.tagOptions.get(tag)?.count || 0)).join("");
-  $("#tagOptions").hidden = !visible.length && Boolean(major.length);
-  $("#tagOptions").innerHTML = visible.map(([key, {label, count}]) => tagOption(key, label, count)).join("") ||
+  const visible = [...tagOptions].filter(([key]) => !mainTags.includes(key) && key.includes(query));
+  const majorList = tagFilterField(prefix, "mainTags");
+  const otherList = tagFilterField(prefix, "tagOptions");
+  majorList.hidden = !major.length;
+  majorList.innerHTML = major.map((tag) => tagOption(selectedTags.has(tag), tag, tagOptions.get(tag)?.count || 0)).join("");
+  otherList.hidden = !visible.length && Boolean(major.length);
+  otherList.innerHTML = visible.map(([key, {label, count}]) => tagOption(selectedTags.has(key), label, count)).join("") ||
     '<p class="hint">該当するタグはありません。</p>';
 }
 
-function renderTagFilters(works) {
-  const selected = $("#selectedTags");
-  selected.hidden = !state.selectedTags.size;
-  selected.innerHTML = [...state.selectedTags.values()].map((label) =>
+function renderTagFilters(works, prefix = "") {
+  const filters = tagFilterState(prefix);
+  const selected = tagFilterField(prefix, "selectedTags");
+  selected.hidden = !filters.selectedTags.size;
+  selected.innerHTML = [...filters.selectedTags.values()].map((label) =>
     `<button type="button" class="tag" data-select-tag="${escape(label)}" aria-label="${escape(label)}を絞り込みから外す">${escape(label)} ×</button>`).join("");
-  if ($("#tagFilters").hidden) return;
+  if (tagFilterField(prefix, "tagFilters").hidden) return;
   const counts = new Map();
   for (const work of works) {
     for (const [key, label] of searchableTags(work)) {
@@ -286,13 +293,13 @@ function renderTagFilters(works) {
       else counts.set(key, {label, count: 1});
     }
   }
-  state.tagOptions = new Map([...counts].sort(([, a], [, b]) => b.count - a.count || a.label.localeCompare(b.label, "ja")));
-  renderTagOptions();
+  filters.tagOptions = new Map([...counts].sort(([, a], [, b]) => b.count - a.count || a.label.localeCompare(b.label, "ja")));
+  renderTagOptions(prefix);
 }
 
-function showTagFilters(open) {
-  $("#tagFilters").hidden = !open;
-  $("#tagFiltersToggle").setAttribute("aria-expanded", open);
+function showTagFilters(open, prefix = "") {
+  tagFilterField(prefix, "tagFilters").hidden = !open;
+  tagFilterField(prefix, "tagFiltersToggle").setAttribute("aria-expanded", open);
 }
 
 function gallerySet() {
@@ -397,6 +404,7 @@ function refreshWorkButtons(id) {
 async function saveNote(id, update) {
   const saved = await request(`/api/notes/${id}`, "PUT", {...noteOf(id), ...update});
   state.notes[id] = saved;
+  if (update.tags) timelineIndex = null;
   refreshWorkButtons(id);
 }
 
@@ -1177,6 +1185,14 @@ function handleClick(event) {
   if (action.viewer) openViewer(action.viewer);
   if (action.browseTag) {
     $("#detailDialog").close();
+    if (state.route === "timeline") {
+      timeline.selectedTags = new Map([[tagKey(action.browseTag), action.browseTag]]);
+      $("#chronoTagQuery").value = "";
+      showTagFilters(true, "chrono");
+      renderTimeline();
+      $("#chronoTagFiltersToggle").focus();
+      return;
+    }
     const route = state.route === "quarantine" ? "quarantine" : "gallery";
     state.tagSearch = {route, tag: action.browseTag};
     if (routeURL() === route) renderRoute();
@@ -1185,11 +1201,15 @@ function handleClick(event) {
   if (action.selectTag) {
     const group = button.parentElement;
     const key = tagKey(action.selectTag);
-    if (!state.selectedTags.delete(key)) state.selectedTags.set(key, action.selectTag);
-    applyFilters();
+    const prefix = state.route === "timeline" ? "chrono" : "";
+    const {selectedTags} = tagFilterState(prefix);
+    if (!selectedTags.delete(key)) selectedTags.set(key, action.selectTag);
+    if (prefix) renderTimeline();
+    else applyFilters();
     const target = [...group.querySelectorAll("[data-select-tag]")].find((item) =>
       tagKey(item.dataset.selectTag) === key && !item.disabled);
-    (target || ($("#tagFilters").hidden ? $("#tagFiltersToggle") : $("#tagQuery"))).focus();
+    const fallback = tagFilterField(prefix, "tagFilters").hidden ? "tagFiltersToggle" : "tagQuery";
+    (target || tagFilterField(prefix, fallback)).focus();
   }
   if (action.category) {
     state.category = action.category;
@@ -1326,6 +1346,7 @@ function handleSubmit(event) {
     writeTask(async () => {
       await saveNote(id, {note, tags});
       if (["gallery", "shortlist"].includes(state.route)) renderGallery();
+      if (state.route === "timeline") renderTimeline();
       toast("メモを保存しました。");
     });
   }
@@ -1372,13 +1393,26 @@ function handleSubmit(event) {
 }
 
 function bindEvents() {
+  for (const prefix of ["", "chrono"]) {
+    const fields = $("#tagFilterFields").content.cloneNode(true);
+    for (const field of fields.querySelectorAll("[id]")) field.id = tagFilterId(prefix, field.id);
+    const panel = tagFilterField(prefix, "tagFilters");
+    panel.append(fields);
+    tagFilterField(prefix, "tagQuery").addEventListener("input", () => renderTagOptions(prefix));
+    tagFilterField(prefix, "tagFiltersToggle").addEventListener("click", () => {
+      showTagFilters(panel.hidden, prefix);
+      if (!panel.hidden) {
+        if (prefix) renderTimelineTagFilters();
+        else renderTagFilters(filteredGallery());
+      }
+    });
+  }
   document.addEventListener("click", handleClick);
   document.addEventListener("change", handleChange);
   document.addEventListener("submit", handleSubmit);
   document.addEventListener("input", (event) => {
     const input = event.target;
     if (input.id === "search") applyFilters();
-    if (input.id === "tagQuery") renderTagOptions();
     if (input.id.endsWith("DisplaySize")) updateDisplaySize(input);
     if (input.id.endsWith("DimensionScale")) updateDimensionScale(input);
     if (input.id === "compareScale") {
@@ -1403,10 +1437,6 @@ function bindEvents() {
   $("#moreFilters").addEventListener("click", () => {
     $("#extraFilters").hidden = !$("#extraFilters").hidden;
     $("#moreFilters").setAttribute("aria-expanded", !$("#extraFilters").hidden);
-  });
-  $("#tagFiltersToggle").addEventListener("click", () => {
-    showTagFilters($("#tagFilters").hidden);
-    if (!$("#tagFilters").hidden) renderTagFilters(filteredGallery());
   });
   $("#resetFilters").addEventListener("click", () => {
     clearGalleryFilters();

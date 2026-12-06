@@ -216,7 +216,7 @@ main {
 .is-dragged .dimension-handle { cursor: grabbing; }
 
 .chrono-controls, .chrono-tools { display: flex; flex-wrap: wrap; align-items: end; gap: .6rem .95rem; }
-.chrono-controls { margin-bottom: .85rem; }
+.chrono-controls, .chrono-tag-controls { margin-bottom: .85rem; }
 .chrono-jump { display: flex; gap: .35rem; align-items: end; }
 .chrono-jump input { width: 6rem; font-variant-numeric: tabular-nums; }
 .chrono-controls > .checkbox, .chrono-tools > .checkbox { min-height: 2.5rem; }

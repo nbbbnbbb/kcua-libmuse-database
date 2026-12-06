@@ -68,12 +68,7 @@
           <button type="button" id="moreFilters" class="quiet" aria-expanded="false" aria-controls="extraFilters">詳細条件</button>
         </div>
         <div id="selectedTags" class="tag-list selected-tags" aria-label="選択中のタグ" hidden></div>
-        <div id="tagFilters" class="tag-filters" hidden>
-          <p class="hint">選んだタグがすべて付いている作品を表示します。</p>
-          <label class="form-stack tag-query">タグ名を探す<input type="search" id="tagQuery" placeholder="例　橋、鶏、屏風"></label>
-          <div id="mainTags" class="tag-list" aria-label="主要タグ"></div>
-          <div id="tagOptions" class="tag-list tag-options" aria-label="絞り込みに使えるタグ"></div>
-        </div>
+        <div id="tagFilters" class="tag-filters" hidden></div>
         <div id="extraFilters" class="extra-filters" hidden>
           <label>コレクション<select id="scope"><option value="">指定なし</option></select></label>
           <label>制作年（開始）<input type="number" inputmode="numeric" id="yearFrom" placeholder="例 1880"></label>
@@ -95,6 +90,11 @@
       </section>
       <section id="timelinePanel" class="panel" hidden>
         <div class="page-heading"><h1>年表</h1><p>年代ごとの作品と出来事を見比べる</p></div>
+        <div class="chrono-tag-controls">
+          <button type="button" id="chronoTagFiltersToggle" class="quiet" aria-expanded="false" aria-controls="chronoTagFilters">タグで絞り込む</button>
+          <div id="chronoSelectedTags" class="tag-list selected-tags" aria-label="選択中のタグ" hidden></div>
+          <div id="chronoTagFilters" class="tag-filters" hidden></div>
+        </div>
         <div id="timelineContent"></div>
       </section>
       <section id="relationsPanel" class="panel" hidden>
@@ -104,6 +104,12 @@
       <section id="appMessage" class="empty" aria-live="polite">収蔵品を読み込んでいます。</section>
     </main>
   </div>
+  <template id="tagFilterFields">
+    <p class="hint">選んだタグがすべて付いている作品を表示します。</p>
+    <label class="form-stack tag-query">タグ名を探す<input type="search" id="tagQuery" placeholder="例　橋、鶏、屏風"></label>
+    <div id="mainTags" class="tag-list" aria-label="主要タグ"></div>
+    <div id="tagOptions" class="tag-list tag-options" aria-label="絞り込みに使えるタグ"></div>
+  </template>
   <div id="toast" class="toast" role="status" hidden></div>
   <dialog id="detailDialog" class="detail-dialog" aria-labelledby="detailTitle">
     <div class="dialog-top"><span>資料詳細</span><button type="button" class="quiet" id="closeDetail" aria-label="資料詳細を閉じる">閉じる</button></div>
