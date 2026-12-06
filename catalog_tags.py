@@ -14,7 +14,8 @@ SUBJECTS = (
         "鶏": r"[鶏雞鷄](?!頭)|軍鶏|矮鶏",
         "鶴": r"鶴(?!の間|見|屋)|丹頂",
         "鷺": r"鷺",
-        "鴨": r"[鴨鴈雁]",
+        "鴨": r"鴨(?!川)",
+        "雁": r"[鴈雁]",
         "鴛鴦": r"鴛鴦|おしどり",
         "鷹": r"鷹(?!峰)|鷲(?!尾)|猛禽",
         "雀": r"(?<!孔)雀(?!踊)|すずめ",
@@ -242,7 +243,7 @@ def reviewed_image_tags():
         if not line or line.startswith("#"):
             continue
         accession, *labels = line.split("\t")
-        if accession in tags or not accession.isdecimal() or not all(labels) or not labels:
+        if accession in tags or not accession.isdecimal() or not all(labels):
             raise ValueError(f"画像タグの資料番号または項目を確認してください。{accession}")
         tags[accession] = labels
     return tags
@@ -260,7 +261,7 @@ def catalog_tags(work):
         if specific or pattern.search(subject):
             subjects.append(tag)
             details.extend(specific)
-    if any(tag in details for tag in ("鶏", "鶴", "鷺", "鴨", "鴛鴦", "鷹", "雀", "鳩", "孔雀", "燕", "鴉", "小鳥")):
+    if any(tag in details for tag in ("鶏", "鶴", "鷺", "鴨", "雁", "鴛鴦", "鷹", "雀", "鳩", "孔雀", "燕", "鴉", "小鳥")):
         details.append("鳥")
     # A common location tag can connect material beyond landscape paintings.
     for field, rules in FIELD_RULES:
