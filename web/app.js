@@ -23,8 +23,9 @@ const categories = ["すべて", "絵手本", "模本", "卒業制作", "日本�
 const featured = ["137620165000", "201880001000", "114240001000", "116030001000",
   "201940001000", "114730001000", "116040001000", "201930001000"];
 const pageSize = 32;
-const filterFields = ["search", "sort", "scope", "yearFrom", "yearTo"];
+const filterFields = ["search", "sort", "scope", "yearFrom", "yearTo", "tagQuery"];
 const galleryRoutes = ["gallery", "shortlist", "quarantine"];
+const subjectTags = ["動物", "人物", "風景", "植物"];
 const blankNote = {shortlisted: false, tags: [], note: ""};
 const relationKinds = ["模写・原本", "師弟・指導", "構図・モチーフ", "技法・画材", "同時代・同課程", "その他"];
 
@@ -33,10 +34,12 @@ const state = {
   category: "すべて", shown: pageSize, detailId: "", scale: null, viewerScale: 1, viewerWork: null,
   focus: "", relationDraft: {}, showMargins: false, queue: Promise.resolve(),
   galleryView: "gallery", gallerySettings: {},
+  selectedTags: new Map(), tagOptions: [], tagSearch: null,
   quarantine: null, quarantineById: new Map(), quarantineCount: 0, quarantinePending: null, quarantineError: "",
 };
 
 const normalized = (value) => String(value ?? "").normalize("NFKC").toLowerCase();
+const tagKey = (value) => normalized(value).trim();
 const escape = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
 })[char]);
@@ -51,6 +54,8 @@ const options = (values, selectedValue) => values.map(([value, label]) =>
 const detailButton = (work) => `<button class="text-action" data-detail="${work.id}">${escape(titleOf(work))}</button>`;
 const tagsOf = (work) => work.groups.map((group) =>
   `<span class="tag" data-group="${escape(group)}">${escape(group)}</span>`).join("");
+const browseTag = (tag) => `<button type="button" class="tag" data-browse-tag="${escape(tag)}"
+  aria-label="${escape(tag)}のタグで探す">${escape(tag)}</button>`;
 const routeURL = () => location.hash.slice(1) || "gallery";
 const catalogAPI = $('meta[name="kcua-catalog-api"]').content;
 const reviewKey = `kcua-review:${location.pathname.replace(/index\.html$/, "")}`;
@@ -203,12 +208,14 @@ function card(work, index) {
   const note = noteOf(work.id);
   const isSelected = selected(work.id);
   const isolated = state.route === "quarantine";
+  const subjects = subjectTags.filter((tag) => work.catalogTags.has(tag));
   return `<article class="card" data-card="${work.id}">
     <button class="card-picture" data-detail="${work.id}" aria-label="${escape(titleOf(work))}の資料詳細">${imageMarkup(work, index < 8)}</button>
     <div class="card-body">
       <div class="card-meta">${tagsOf(work)}<span>${escape(dateOf(work))}</span></div>
       <h3 class="card-title">${detailButton(work)}</h3>
       <p class="card-artist">${escape(artistOf(work))}</p>
+      ${subjects.length ? `<div class="tag-list">${subjects.map(browseTag).join("")}</div>` : ""}
       ${note.tags.length ? `<p class="card-meta">${escape(note.tags.join("・"))}</p>` : ""}
       ${isolated ? "" : `<div class="card-controls">
         <button type="button" data-shortlist="${work.id}" aria-pressed="${note.shortlisted}">${note.shortlisted ? "候補に保存済み" : "候補に追加"}</button>
@@ -229,6 +236,59 @@ function matchesText(work, terms) {
   const note = noteOf(work.id);
   const text = note === blankNote ? work.searchText : `${work.searchText} ${normalized([note.note, ...note.tags].join(" "))}`;
   return terms.every((term) => text.includes(term));
+}
+
+function searchableTags(work) {
+  const personal = noteOf(work.id).tags;
+  if (!personal.length) return work.catalogTags;
+  const tags = new Map(work.catalogTags);
+  for (const label of personal) {
+    const key = tagKey(label);
+    if (key && !tags.has(key)) tags.set(key, label);
+  }
+  return tags;
+}
+
+function matchesTags(work, selected) {
+  if (!selected.length) return true;
+  const tags = searchableTags(work);
+  return selected.every((key) => tags.has(key));
+}
+
+function tagOption(key, label, count) {
+  const active = state.selectedTags.has(key);
+  return `<button type="button" class="tag" data-select-tag="${escape(label)}" aria-pressed="${active}"
+    ${!count && !active ? "disabled" : ""}>${escape(label)}<small>${number.format(count)}</small></button>`;
+}
+
+function renderTagOptions() {
+  const query = tagKey($("#tagQuery").value);
+  const visible = state.tagOptions.filter(([key]) => !subjectTags.includes(key) && key.includes(query));
+  $("#tagOptions").innerHTML = visible.map(([key, {label, count}]) => tagOption(key, label, count)).join("") ||
+    '<p class="hint">該当するタグはありません。</p>';
+}
+
+function renderTagFilters(works) {
+  const selected = $("#selectedTags");
+  selected.hidden = !state.selectedTags.size;
+  selected.innerHTML = [...state.selectedTags.values()].map((label) =>
+    `<button type="button" class="tag" data-select-tag="${escape(label)}" aria-label="${escape(label)}を絞り込みから外す">${escape(label)} ×</button>`).join("");
+  if ($("#tagFilters").hidden) return;
+  const counts = new Map();
+  for (const work of works) {
+    for (const [key, label] of searchableTags(work)) {
+      if (counts.has(key)) counts.get(key).count += 1;
+      else counts.set(key, {label, count: 1});
+    }
+  }
+  state.tagOptions = [...counts].sort(([, a], [, b]) => b.count - a.count || a.label.localeCompare(b.label, "ja"));
+  $("#subjectTags").innerHTML = subjectTags.map((tag) => tagOption(tag, tag, counts.get(tag)?.count || 0)).join("");
+  renderTagOptions();
+}
+
+function showTagFilters(open) {
+  $("#tagFilters").hidden = !open;
+  $("#tagFiltersToggle").setAttribute("aria-expanded", open);
 }
 
 function gallerySet() {
@@ -258,6 +318,7 @@ function filteredGallery() {
   const to = $("#yearTo").valueAsNumber;
   const hasRange = Number.isFinite(from) || Number.isFinite(to);
   const sort = $("#sort").value;
+  const selected = [...state.selectedTags.keys()];
   const filtered = gallerySet().filter((work) =>
     (state.category === "すべて" || work.groups.includes(state.category)) &&
     (!scope || work.scopes.includes(scope)) &&
@@ -265,7 +326,7 @@ function filteredGallery() {
     (!hasRange || (work.first_year !== null &&
       (!Number.isFinite(from) || work.last_year >= from) &&
       (!Number.isFinite(to) || work.first_year <= to))) &&
-    matchesText(work, terms));
+    matchesText(work, terms) && matchesTags(work, selected));
   if (Number.isFinite(from) && Number.isFinite(to) && from > to) return [];
   return filtered.sort((a, b) => {
     if (sort === "source") return a.id.localeCompare(b.id);
@@ -280,6 +341,7 @@ function filteredGallery() {
 function renderGallery() {
   const list = gallerySet();
   const filtered = filteredGallery();
+  renderTagFilters(filtered);
   const candidateView = state.route === "shortlist";
   const isolated = state.route === "quarantine";
   $("#hero").hidden = candidateView || isolated;
@@ -375,6 +437,8 @@ function openDetail(id) {
     <div>
       <div class="card-meta">${tagsOf(work)}</div>
       <h2 id="detailTitle">${escape(titleOf(work))}</h2><p>${escape(artistOf(work))}</p>
+      ${work.catalogTags.size ? `<div class="detail-tags"><p class="hint">目録タグ</p>
+        <div class="tag-list" aria-label="目録タグ">${[...work.catalogTags.values()].map(browseTag).join("")}</div></div>` : ""}
       <dl>${fields.filter(([, value]) => display(value, "")).map(([label, value]) =>
         `<dt>${label}</dt><dd>${escape(value)}</dd>`).join("")}</dl>
       ${isolated ? '<p class="hint">隔離資料</p>' : `<div class="toolbar">
@@ -385,7 +449,7 @@ function openDetail(id) {
         <button data-link-from="${id}">関係を記録</button>
       </div>`}
       ${!isolated || note.tags.length || note.note ? `<form id="noteForm" class="form-stack">
-        <label class="form-stack">タグ<input name="tags" placeholder="例　運筆、屏風" value="${escape(note.tags.join("、"))}" ${isolated ? "readonly" : ""}></label>
+        <label class="form-stack">自分のタグ（読点区切り）<input name="tags" placeholder="例　運筆、屏風" value="${escape(note.tags.join("、"))}" ${isolated ? "readonly" : ""}></label>
         <label class="form-stack">検討メモ<textarea name="note" rows="3" ${isolated ? "readonly" : ""}>${escape(note.note)}</textarea></label>
         ${isolated ? "" : '<button class="primary" type="submit">メモを保存</button>'}
       </form>` : ""}
@@ -1051,6 +1115,7 @@ function renderRoute() {
     state.gallerySettings[state.galleryView] = {
       ...Object.fromEntries(filterFields.map((id) => [id, $(`#${id}`).value])),
       category: state.category, shown: state.shown, imagesOnly: $("#imagesOnly").checked,
+      tags: state.selectedTags, tagsOpen: !$("#tagFilters").hidden,
     };
     const settings = state.gallerySettings[route] || {sort: "recommended", category: "すべて", shown: pageSize};
     selectScopes(route === "quarantine");
@@ -1058,6 +1123,8 @@ function renderRoute() {
     $("#imagesOnly").checked = Boolean(settings.imagesOnly);
     state.category = settings.category;
     state.shown = settings.shown;
+    state.selectedTags = settings.tags || new Map();
+    showTagFilters(Boolean(settings.tagsOpen));
     state.galleryView = route;
   }
   state.route = route;
@@ -1069,7 +1136,15 @@ function renderRoute() {
   }
   if (panel === "gallery") {
     if (route === "quarantine") loadQuarantine();
-    renderGallery();
+    if (state.tagSearch?.route === route) {
+      const {tag} = state.tagSearch;
+      state.tagSearch = null;
+      clearGalleryFilters();
+      state.selectedTags.set(tagKey(tag), tag);
+      showTagFilters(true);
+      applyFilters();
+      $("#tagFiltersToggle").focus();
+    } else renderGallery();
   }
   if (panel === "compare") renderCompare();
   if (panel === "timeline") renderTimeline();
@@ -1082,12 +1157,36 @@ function applyFilters() {
   renderGallery();
 }
 
+function clearGalleryFilters() {
+  for (const id of ["search", "scope", "yearFrom", "yearTo", "tagQuery"]) $(`#${id}`).value = "";
+  $("#imagesOnly").checked = false;
+  $("#sort").value = "recommended";
+  state.category = "すべて";
+  state.selectedTags.clear();
+}
+
 function handleClick(event) {
   const button = event.target.closest("button");
   if (!button || button.disabled) return;
   const action = button.dataset;
   if (action.detail) openDetail(action.detail);
   if (action.viewer) openViewer(action.viewer);
+  if (action.browseTag) {
+    $("#detailDialog").close();
+    const route = state.route === "quarantine" ? "quarantine" : "gallery";
+    state.tagSearch = {route, tag: action.browseTag};
+    if (routeURL() === route) renderRoute();
+    else location.hash = route;
+  }
+  if (action.selectTag) {
+    const group = button.parentElement;
+    const key = tagKey(action.selectTag);
+    if (!state.selectedTags.delete(key)) state.selectedTags.set(key, action.selectTag);
+    applyFilters();
+    const target = [...group.querySelectorAll("[data-select-tag]")].find((item) =>
+      tagKey(item.dataset.selectTag) === key && !item.disabled);
+    (target || ($("#tagFilters").hidden ? $("#tagFiltersToggle") : $("#tagQuery"))).focus();
+  }
   if (action.category) {
     state.category = action.category;
     applyFilters();
@@ -1275,6 +1374,7 @@ function bindEvents() {
   document.addEventListener("input", (event) => {
     const input = event.target;
     if (input.id === "search") applyFilters();
+    if (input.id === "tagQuery") renderTagOptions();
     if (input.id.endsWith("DisplaySize")) updateDisplaySize(input);
     if (input.id.endsWith("DimensionScale")) updateDimensionScale(input);
     if (input.id === "compareScale") {
@@ -1300,11 +1400,12 @@ function bindEvents() {
     $("#extraFilters").hidden = !$("#extraFilters").hidden;
     $("#moreFilters").setAttribute("aria-expanded", !$("#extraFilters").hidden);
   });
+  $("#tagFiltersToggle").addEventListener("click", () => {
+    showTagFilters($("#tagFilters").hidden);
+    if (!$("#tagFilters").hidden) renderTagFilters(filteredGallery());
+  });
   $("#resetFilters").addEventListener("click", () => {
-    for (const id of ["search", "scope", "yearFrom", "yearTo"]) $(`#${id}`).value = "";
-    $("#imagesOnly").checked = false;
-    $("#sort").value = "recommended";
-    state.category = "すべて";
+    clearGalleryFilters();
     applyFilters();
   });
   $("#closeDetail").addEventListener("click", () => $("#detailDialog").close());
@@ -1322,8 +1423,9 @@ function bindEvents() {
 function prepareWorks(works) {
   return works.map((work) => ({
     ...work, groups: [...new Set(work.scopes.map((scope) => scopes[scope][0]))],
+    catalogTags: new Map((work.catalog_tags || []).map((label) => [tagKey(label), label])),
     searchText: normalized([work.title, work.artist, work.id, work.remark, work.material, work.technique,
-      work.date_label, work.attribute, ...work.scopes.map((scope) => scopes[scope][1])].join(" ")),
+      work.date_label, work.attribute, ...work.scopes.map((scope) => scopes[scope][1]), ...(work.catalog_tags || [])].join(" ")),
   }));
 }
 
