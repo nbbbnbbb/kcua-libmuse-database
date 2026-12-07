@@ -47,6 +47,23 @@ function wallPosition(w, i, x, y) {
 }
 const wallFind = (id) => wallPlanner.plan.walls.find((w) => w.id === id);
 const wallWork = (id) => state.byId.get(id) || state.quarantineById.get(id);
+const wallPhoto = (work, priority = "lazy") => work?.image ?
+  '<img class="wall-photo" src="' + escape(work.image) + '" alt="" decoding="async" loading="' + priority + '" data-work-image="' + work.id + '">' : "";
+let wallImagesPending;
+function wallEnsureLinkedWorks() {
+  if (state.quarantine !== null || state.quarantineError || wallImagesPending) return;
+  const list = state.lists.find((entry) => entry.id === wallPlanner.source);
+  const ids = (list?.works || []).concat(wallPlanner.plan.walls.flatMap((w) => w.items.map((i) => i.work)));
+  if (!ids.some((id) => !wallWork(id))) return;
+  const loading = loadQuarantine();
+  if (!loading) return;
+  wallImagesPending = loading.then(() => {
+    if (state.route === "exhibition") {
+      wallRenderSources();
+      wallRenderBoards();
+    }
+  }).finally(() => { wallImagesPending = null; });
+}
 function wallLocate(id) {
   for(const w of wallPlanner.plan.walls) {const i=w.items.find((i)=>i.id===id); if(i)return {w,i};}
   return {};
@@ -73,6 +90,7 @@ function wallCanvas(canvas,payload,event) {
   wallStatus(w.name+"に配置しました。");
 }
 function wallRenderBoards() {
+  wallEnsureLinkedWorks();
   const host=$("#exhibitionWalls"), left=host.scrollLeft, top=host.scrollTop;
   host.style.setProperty("--wall-scale",wallPlanner.zoom/1000+"px");
   host.innerHTML=wallPlanner.plan.walls.map((w)=>{
@@ -86,12 +104,13 @@ function wallRenderBoards() {
         const work=wallWork(i.work), title=work?titleOf(work):i.work;
         const msg=title+"、左 "+i.x+" mm、上 "+i.y+" mm。矢印キーで移動、Deleteで外す";
         return '<button type="button" class="wall-art" draggable="true" data-design-item="'+i.id+'" aria-label="'+escape(msg)+'" title="'+escape(msg)+
-          '" style="--x:'+i.x+';--y:'+i.y+';--w:'+i.w+';--h:'+i.h+'">'+(work?.image?imageMarkup(work):escape(title))+'</button>';
+          '" style="--x:'+i.x+';--y:'+i.y+';--w:'+i.w+';--h:'+i.h+'">'+(wallPhoto(work,"eager")||escape(title))+'</button>';
       }).join("")+'</div><p class="hint">'+number.format(w.width)+' × '+number.format(w.height)+' mm · '+w.items.length+'点</p></section>';
   }).join("");
   host.scrollLeft=left; host.scrollTop=top;
 }
 function wallRenderSources() {
+  wallEnsureLinkedWorks();
   const opts=[["candidates","検討候補"],...state.lists.map((l)=>[l.id,l.name])];
   if(!opts.some(([id])=>id===wallPlanner.source))wallPlanner.source="candidates";
   $("#exhibitionSource").innerHTML=options(opts,wallPlanner.source);
@@ -100,7 +119,7 @@ function wallRenderSources() {
   $("#exhibitionWorks").innerHTML=works.map((w)=>{
     const s=wallSize(w);
     return '<button type="button" class="wall-candidate" data-design-work="'+w.id+'" draggable="'+Boolean(s)+'" aria-pressed="'+
-      (wallPlanner.pending?.work===w.id)+'" '+(s?"":"disabled")+'>'+(w.image?imageMarkup(w):"")+'<span>'+escape(titleOf(w))+
+      (wallPlanner.pending?.work===w.id)+'" '+(s?"":"disabled")+'>'+wallPhoto(w)+'<span>'+escape(titleOf(w))+
       '<small>'+(s?number.format(s.w)+' × '+number.format(s.h)+' mm':"寸法要確認")+'</small></span></button>';
   }).join("") || '<p class="hint">このリストに作品がありません。</p>';
 }
