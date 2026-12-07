@@ -121,6 +121,7 @@ function timelineCard(work, highlighted = false) {
       <div class="chrono-work-actions">
         <button type="button" data-shortlist="${work.id}" aria-pressed="${noteOf(work.id).shortlisted}">${noteOf(work.id).shortlisted ? "候補に保存済み" : "候補に追加"}</button>
         <button type="button" data-compare="${work.id}" aria-pressed="${selected(work.id)}">${selected(work.id) ? "比較に追加済み" : "比較に追加"}</button>
+        ${addToListButton(work.id)}
       </div>
     </div>
   </article>`;

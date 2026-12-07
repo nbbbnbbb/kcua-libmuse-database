@@ -31,7 +31,7 @@ const blankNote = {shortlisted: false, tags: [], note: ""};
 const relationKinds = ["模写・原本", "師弟・指導", "構図・モチーフ", "技法・画材", "同時代・同課程", "その他"];
 
 const state = {
-  route: "", works: [], byId: new Map(), notes: {}, compare: [], relations: [],
+  route: "", works: [], byId: new Map(), notes: {}, compare: [], relations: [], lists: [],
   category: "すべて", shown: pageSize, detailId: "", scale: null, viewerScale: 1, viewerWork: null,
   focus: "", relationDraft: {}, showMargins: false, queue: Promise.resolve(),
   galleryView: "gallery", gallerySettings: {},
@@ -62,7 +62,14 @@ const catalogAPI = $('meta[name="kcua-catalog-api"]').content;
 const reviewKey = `kcua-review:${location.pathname.replace(/index\.html$/, "")}`;
 
 async function request(url, method = "GET", body) {
-  return catalogAPI ? browserReview(url, method, body) : fetchJSON(url, method, body);
+  if (!catalogAPI) return fetchJSON(url, method, body);
+  if (url.startsWith("/api/lists")) return requestBrowserLists(url, method, body);
+  if (url === "/api/review" && method === "GET") {
+    const review = browserReview(url, method);
+    const {lists} = await requestBrowserLists("/api/lists", "GET").catch(() => ({lists: []}));
+    return {...review, lists};
+  }
+  return browserReview(url, method, body);
 }
 
 async function fetchJSON(url, method = "GET", body) {
@@ -139,16 +146,11 @@ function browserReview(url, method, body) {
   throw new Error("この操作を実行できませんでした。");
 }
 
-function exportBrowserReview(event) {
+async function exportBrowserReview(event) {
   event.preventDefault();
   try {
-    const json = JSON.stringify(browserReview("/api/review", "GET"), null, 2);
-    const url = URL.createObjectURL(new Blob([json], {type: "application/json"}));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "kcua-research.json";
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    const json = JSON.stringify(await request("/api/review"), null, 2);
+    downloadCatalogFile(new Blob([json], {type: "application/json"}), "kcua-research.json");
   } catch {
     toast("検討記録を保存できませんでした。");
   }
@@ -299,7 +301,7 @@ function gallerySet() {
 }
 
 function loadQuarantine() {
-  if (state.quarantine !== null || state.quarantinePending) return;
+  if (state.quarantine !== null || state.quarantinePending) return state.quarantinePending;
   state.quarantineError = "";
   state.quarantinePending = loadCatalog("quarantine")
     .then((catalog) => {
@@ -310,7 +312,9 @@ function loadQuarantine() {
     .finally(() => {
       state.quarantinePending = null;
       if (state.route === "quarantine") renderGallery();
+      if (state.route === "lists") renderLists();
     });
+  return state.quarantinePending;
 }
 
 function filteredGallery() {
@@ -432,7 +436,7 @@ async function setCompare(order) {
 }
 
 function visibleWork(id) {
-  return state.byId.get(id) || (state.route === "quarantine" ? state.quarantineById.get(id) : undefined);
+  return state.byId.get(id) || (["quarantine", "lists"].includes(state.route) ? state.quarantineById.get(id) : undefined);
 }
 
 function openDetail(id) {
@@ -468,13 +472,16 @@ function openDetail(id) {
         <div class="tag-list" aria-label="目録タグ">${[...work.catalogTags.values()].map(browseTag).join("")}</div></div>` : ""}
       <dl>${fields.filter(([, value]) => display(value, "")).map(([label, value]) =>
         `<dt>${label}</dt><dd>${escape(value)}</dd>`).join("")}</dl>
-      ${isolated ? '<p class="hint">隔離資料</p>' : `<div class="toolbar">
+      ${isolated ? '<p class="hint">隔離資料</p>' : ""}
+      <div class="toolbar">
+        ${isolated ? "" : `
         <button data-shortlist="${id}" aria-pressed="${note.shortlisted}">${note.shortlisted ? "候補に保存済み" : "候補に追加"}</button>
         <button data-compare="${id}" aria-pressed="${selected(id)}">${selected(id) ? "比較に追加済み" : "比較に追加"}</button>
         <button data-graph-focus="${id}" data-graph-editor>図で調べる</button>
         ${work.first_year !== null ? `<button data-chrono-work="${id}">年表で見る</button>` : ""}
-        <button data-link-from="${id}">関係を記録</button>
-      </div>`}
+        <button data-link-from="${id}">関係を記録</button>`}
+        ${addToListButton(id)}
+      </div>
       ${!isolated || note.tags.length || note.note ? `<form id="noteForm" class="form-stack">
         <label class="form-stack">自分のタグ（読点区切り）<input name="tags" placeholder="例　運筆、屏風" value="${escape(note.tags.join("、"))}" ${isolated ? "readonly" : ""}></label>
         <label class="form-stack">検討メモ<textarea name="note" rows="3" ${isolated ? "readonly" : ""}>${escape(note.note)}</textarea></label>
@@ -534,6 +541,7 @@ function openViewer(id) {
   $("#viewerMarginOption").hidden = !cropBounds(work);
   image.alt = titleOf(work);
   $("#viewerTitle").textContent = titleOf(work);
+  $("#viewerAddToList").dataset.addToList = id;
   $("#zoomReadout").textContent = "";
   if (!$("#viewer").open) $("#viewer").showModal();
   image.src = work.image;
@@ -696,7 +704,7 @@ function dimensionCard(work, key, highlighted, movable) {
     <button type="button" data-compare="${work.id}" aria-pressed="${selected(work.id)}">${selected(work.id) ? "比較に追加済み" : "比較に追加"}</button>
     <button type="button" data-shortlist="${work.id}" aria-pressed="${noteOf(work.id).shortlisted}">${noteOf(work.id).shortlisted ? "候補に保存済み" : "候補に追加"}</button>`;
   const toolbar = `${movable ? dimensionHandle(titleOf(work)) : ""}${gallery && !galleryDisplay.fields.title.enabled
-    ? `<button type="button" data-detail="${work.id}">資料詳細</button>` : ""}${controls}`;
+    ? `<button type="button" data-detail="${work.id}">資料詳細</button>` : ""}${controls}${gallery ? "" : addToListButton(work.id)}`;
   return `<article class="dimension-card${highlighted === work.id ? " is-highlight" : ""}" data-dimension-card="${work.id}">
     ${gallery && galleryDisplay.groupAccessions ? galleryAccessionLabel(work, true) : ""}
     ${overlay ? galleryMeasureOverlay(media, info, actions, imageLabel) : media}
@@ -921,6 +929,7 @@ function compareControls(work, index, total) {
     <button type="button" data-move="${work.id}" data-offset="-1" ${index === 0 ? "disabled" : ""}>前へ</button>
     <button type="button" data-move="${work.id}" data-offset="1" ${index === total - 1 ? "disabled" : ""}>後へ</button>
     <button type="button" data-remove="${work.id}">外す</button>
+    ${addToListButton(work.id)}
   </div>`;
 }
 
@@ -1139,8 +1148,9 @@ function renderRelations() {
 
 function renderRoute() {
   const next = routeURL();
-  const route = [...galleryRoutes, "compare", "timeline", "relations"].includes(next) ? next : "gallery";
-  if (route !== state.route) {
+  const route = [...galleryRoutes, "compare", "timeline", "relations", "lists"].includes(next) ? next : "gallery";
+  const previousRoute = state.route;
+  if (route !== previousRoute) {
     if (state.route === "relations") {
       gatherRelationDraft();
       networkView?.destroy();
@@ -1186,6 +1196,10 @@ function renderRoute() {
   if (panel === "compare") renderCompare();
   if (panel === "timeline") renderTimeline();
   if (panel === "relations") renderRelations();
+  if (panel === "lists") {
+    renderLists();
+    if (previousRoute && previousRoute !== route) refreshLists();
+  }
 }
 
 function applyFilters() {
@@ -1206,6 +1220,7 @@ function handleClick(event) {
   const button = event.target.closest("button");
   if (!button || button.disabled) return;
   const action = button.dataset;
+  if (action.addToList) openListDialog({work: visibleWork(action.addToList)});
   if (action.detail) openDetail(action.detail);
   if (action.viewer) openViewer(action.viewer);
   if (action.browseTag) {
@@ -1410,6 +1425,7 @@ function handleSubmit(event) {
 
 function bindEvents() {
   bindGalleryDisplaySettings();
+  bindLists();
   for (const prefix of ["", "chrono"]) {
     const fields = $("#tagFilterFields").content.cloneNode(true);
     for (const field of fields.querySelectorAll("[id]")) field.id = tagFilterId(prefix, field.id);

@@ -563,6 +563,7 @@ function editorNode(node, model) {
       ${node.depth ? `<button type="button" data-graph-focus="${work.id}">中心にする</button>` : '<span>中心作品</span>'}
       <button type="button" data-detail="${work.id}">詳細</button>
       <button type="button" data-compare="${work.id}" aria-pressed="${selected(work.id)}">${selected(work.id) ? "比較に追加済み" : "比較に追加"}</button>
+      ${addToListButton(work.id)}
     </div>
   </article>`;
 }
@@ -572,6 +573,7 @@ function networkCardActions(node) {
     ${node.depth ? `<button type="button" data-graph-focus="${node.id}">中心にする</button>` : '<span class="network-center-label">中心資料</span>'}
     <button type="button" data-graph-expand="${node.id}" aria-label="${escape(titleOf(state.byId.get(node.id)))}から展開">展開</button>
     <button type="button" data-compare="${node.id}" aria-pressed="${selected(node.id)}">${selected(node.id) ? "比較に追加済み" : "比較に追加"}</button>
+    ${addToListButton(node.id)}
   </div>`;
 }
 
@@ -1022,15 +1024,5 @@ function exportNetwork() {
         ...fields.flatMap(([, valueOf]) => [valueOf(a), valueOf(b)])]);
     }
   }
-  const quote = (value) => {
-    const str = String(value);
-    return `"${/^\s*[=+@-]/.test(str) ? "'" : ""}${str.replaceAll('"', '""')}"`;
-  };
-  const url = URL.createObjectURL(new Blob(["\ufeff", lines.map((line) => line.map(quote).join(",")).join("\r\n")],
-    {type: "text/csv;charset=utf-8"}));
-  const download = document.createElement("a");
-  download.href = url;
-  download.download = `kcua-network-${state.focus}.csv`;
-  download.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  downloadCatalogFile(catalogCSV(lines), `kcua-network-${state.focus}.csv`);
 }

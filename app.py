@@ -17,6 +17,7 @@ import threading
 from urllib.error import URLError
 from urllib.parse import urlsplit
 from urllib.request import urlopen
+from uuid import uuid4
 import webbrowser
 
 from catalog_tags import catalog_tags
@@ -34,11 +35,14 @@ STATIC = {
     "/network.js": ROOT / "web" / "network.js",
     "/chronology.js": ROOT / "web" / "chronology.js",
     "/timeline.js": ROOT / "web" / "timeline.js",
+    "/lists.js": ROOT / "web" / "lists.js",
+    "/list-export.js": ROOT / "web" / "list-export.js",
 }
 IMAGE_PATH = re.compile(r"/images/([a-f0-9]{64}\.(?:jpg|png|gif|webp))")
 MUSEUM_IMAGE = re.compile(r"https://libmuse\.kcua\.ac\.jp/muse/cgi-bin/opac/(\d+)\.(?:jpe?g|png|gif|webp)", re.I)
 NOTE_PATH = re.compile(r"/api/notes/(\d+)")
 RELATION_PATH = re.compile(r"/api/relations/(\d+)")
+LIST_PATH = re.compile(r"/api/lists/([0-9a-f-]{36})(?:/works/([0-9]+))?")
 RELATION_TYPES = ("模写・原本", "師弟・指導", "構図・モチーフ", "技法・画材", "同時代・同課程", "その他")
 RELATION_STATUS = ("仮説", "資料で確認")
 GRADUATION_SCOPES = frozenset({"A", "B", "C", "D"})
@@ -55,8 +59,11 @@ def open_db(*args, **kwargs):
         db.close()
 
 
+@contextmanager
 def research_db():
-    return open_db(REVIEW, timeout=20)
+    with open_db(REVIEW, timeout=20) as db:
+        db.execute("PRAGMA foreign_keys=ON")
+        yield db
 
 
 def catalog_db():
@@ -78,6 +85,13 @@ def initialize():
                 id INTEGER PRIMARY KEY, origin TEXT NOT NULL, target TEXT NOT NULL,
                 kind TEXT NOT NULL, status TEXT NOT NULL, evidence TEXT NOT NULL,
                 UNIQUE (origin, target, kind)
+            );
+            CREATE TABLE IF NOT EXISTS saved_lists (
+                id TEXT NOT NULL UNIQUE, name TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS saved_list_works (
+                list_id TEXT NOT NULL REFERENCES saved_lists(id) ON DELETE CASCADE,
+                work TEXT NOT NULL, UNIQUE (list_id, work)
             );
         """)
 
@@ -163,7 +177,65 @@ def read_review():
         } for row in db.execute("SELECT * FROM notes")}
         compare = db.execute("SELECT value FROM settings WHERE key = 'compare'").fetchone()
         relations = [dict(row) for row in db.execute("SELECT * FROM relations ORDER BY id DESC")]
-    return {"notes": notes, "compare": json.loads(compare[0]) if compare else [], "relations": relations}
+        lists = read_lists(db)
+    return {"notes": notes, "compare": json.loads(compare[0]) if compare else [],
+            "relations": relations, "lists": lists}
+
+
+def read_lists(db):
+    lists = {}
+    for row in db.execute("""
+        SELECT saved_lists.id, saved_lists.name, saved_list_works.work
+        FROM saved_lists LEFT JOIN saved_list_works ON saved_list_works.list_id = saved_lists.id
+        ORDER BY saved_lists.rowid, saved_list_works.rowid
+    """):
+        item = lists.setdefault(row["id"], {"id": row["id"], "name": row["name"], "works": []})
+        if row["work"] is not None:
+            item["works"].append(row["work"])
+    return list(lists.values())
+
+
+def list_name(body):
+    name = body.get("name")
+    if not isinstance(name, str) or not name.strip() or len(name.strip()) > 100:
+        raise ValueError("リスト名を1〜100文字で入力してください。")
+    return name.strip()
+
+
+def add_list_work(db, list_id, work):
+    db.execute("INSERT INTO saved_list_works VALUES (?, ?) ON CONFLICT (list_id, work) DO NOTHING",
+               (list_id, work))
+
+
+def create_list(body):
+    name, work = list_name(body), body.get("work")
+    if work is not None:
+        validate_work(work)
+    list_id = str(uuid4())
+    with research_db() as db:
+        db.execute("INSERT INTO saved_lists VALUES (?, ?)", (list_id, name))
+        if work is not None:
+            add_list_work(db, list_id, work)
+        return {"id": list_id, "lists": read_lists(db)}
+
+
+def change_list(method, list_id, work, body):
+    name = list_name(body) if method == "PUT" and work is None else None
+    if method == "PUT" and work is not None:
+        validate_work(work)
+    with research_db() as db:
+        db.execute("BEGIN IMMEDIATE")
+        if db.execute("SELECT 1 FROM saved_lists WHERE id = ?", (list_id,)).fetchone() is None:
+            raise ValueError("リストが見つかりません。")
+        if name is not None:
+            db.execute("UPDATE saved_lists SET name = ? WHERE id = ?", (name, list_id))
+        elif method == "PUT":
+            add_list_work(db, list_id, work)
+        elif work is not None:
+            db.execute("DELETE FROM saved_list_works WHERE list_id = ? AND work = ?", (list_id, work))
+        else:
+            db.execute("DELETE FROM saved_lists WHERE id = ?", (list_id,))
+        return {"id": list_id, "lists": read_lists(db)}
 
 
 def validate_work(work):
@@ -243,6 +315,9 @@ class StudyHandler(BaseHTTPRequestHandler):
                 self.json_reply(read_catalog(quarantined=True), compress=True)
             elif path == "/api/review":
                 self.json_reply(read_review(), compress=True)
+            elif path == "/api/lists":
+                with research_db() as db:
+                    self.json_reply({"lists": read_lists(db)}, compress=True)
             elif path == "/api/review/export":
                 payload = json.dumps(read_review(), ensure_ascii=False, indent=2).encode()
                 self.send_response(200)
@@ -329,6 +404,11 @@ class StudyHandler(BaseHTTPRequestHandler):
                 with research_db() as db:
                     db.execute("DELETE FROM relations WHERE id = ?", (match[1],))
                 self.json_reply({"deleted": int(match[1])})
+            elif self.command == "POST" and path == "/api/lists":
+                self.json_reply(create_list(self.read_body()), compress=True)
+            elif self.command in ("PUT", "DELETE") and (match := LIST_PATH.fullmatch(path)):
+                body = self.read_body() if self.command == "PUT" and match[2] is None else None
+                self.json_reply(change_list(self.command, match[1], match[2], body), compress=True)
             else:
                 self.send_error(404)
         except ValueError as error:

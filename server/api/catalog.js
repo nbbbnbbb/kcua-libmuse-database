@@ -23,6 +23,7 @@ async function downloadImage(work) {
       return reply({error: "資料館の画像を取得できませんでした。"}, 502);
     }
     return new Response(upstream.body, {headers: {
+      "Access-Control-Allow-Origin": "*",
       "Cache-Control": "no-store",
       "Content-Disposition": `attachment; filename="${match[1]}"`,
       "Content-Type": type,

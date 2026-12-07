@@ -339,17 +339,17 @@ function galleryInfo(work, overlay, dimension = false, settings = galleryDisplay
 }
 
 function galleryWorkActions(work, settings = galleryDisplay, preview = false) {
-  if (!settings.showActions || state.route === "quarantine") return "";
+  if (!settings.showActions) return "";
   const compared = selected(work.id);
   const shortlisted = noteOf(work.id).shortlisted;
   const id = escape(work.id);
-  const buttons = [
+  const buttons = state.route === "quarantine" ? [] : [
     [compared ? "比較に追加済み" : "比較に追加", `data-compare="${id}" aria-pressed="${compared}"`],
     [shortlisted ? "候補に保存済み" : "候補に追加", `data-shortlist="${id}" aria-pressed="${shortlisted}"`],
     ["関係図で見る", `data-graph-focus="${id}" data-graph-editor`],
   ];
   return `<div class="card-controls gallery-work-actions">${buttons.map(([label, attrs]) => preview
-    ? `<span class="gallery-preview-action">${label}</span>` : `<button type="button" ${attrs}>${label}</button>`).join("")}</div>`;
+    ? `<span class="gallery-preview-action">${label}</span>` : `<button type="button" ${attrs}>${label}</button>`).join("")}${addToListButton(work.id, preview)}</div>`;
 }
 
 function galleryOverlayContent(info, actions, status = "") {
