@@ -1,5 +1,117 @@
 {
-  "placement": "separate",
+  "placement": "overlay",
+  "showActions": true,
   "groupAccessions": true,
-  "accessionGrouping": "parent"
+  "accessionGrouping": "parent",
+  "infoBackground": {
+    "enabled": true,
+    "color": "#fffefa",
+    "opacity": 50
+  },
+  "fieldOrder": [
+    "title",
+    "artist",
+    "id",
+    "groups",
+    "date",
+    "catalogTags",
+    "personalTags",
+    "collection",
+    "attribute",
+    "size",
+    "measuredSize",
+    "form",
+    "technique",
+    "material",
+    "remark",
+    "acquisition",
+    "note"
+  ],
+  "fields": {
+    "groups": {
+      "enabled": true,
+      "size": 12,
+      "color": "#344c3f"
+    },
+    "date": {
+      "enabled": true,
+      "size": 12,
+      "color": "#566259"
+    },
+    "title": {
+      "enabled": true,
+      "size": 17,
+      "color": "#242c25"
+    },
+    "artist": {
+      "enabled": true,
+      "size": 14,
+      "color": "#566259"
+    },
+    "catalogTags": {
+      "enabled": true,
+      "size": 12,
+      "color": "#344c3f"
+    },
+    "personalTags": {
+      "enabled": true,
+      "size": 12,
+      "color": "#566259"
+    },
+    "id": {
+      "enabled": true,
+      "size": 12,
+      "color": "#424c45"
+    },
+    "collection": {
+      "enabled": false,
+      "size": 12,
+      "color": "#566259"
+    },
+    "attribute": {
+      "enabled": false,
+      "size": 12,
+      "color": "#566259"
+    },
+    "size": {
+      "enabled": false,
+      "size": 12,
+      "color": "#566259"
+    },
+    "measuredSize": {
+      "enabled": true,
+      "size": 12,
+      "color": "#566259"
+    },
+    "form": {
+      "enabled": true,
+      "size": 12,
+      "color": "#566259"
+    },
+    "technique": {
+      "enabled": false,
+      "size": 12,
+      "color": "#566259"
+    },
+    "material": {
+      "enabled": false,
+      "size": 12,
+      "color": "#566259"
+    },
+    "remark": {
+      "enabled": false,
+      "size": 12,
+      "color": "#566259"
+    },
+    "acquisition": {
+      "enabled": false,
+      "size": 12,
+      "color": "#566259"
+    },
+    "note": {
+      "enabled": false,
+      "size": 12,
+      "color": "#566259"
+    }
+  }
 }
