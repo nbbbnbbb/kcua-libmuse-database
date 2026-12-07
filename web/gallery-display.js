@@ -28,7 +28,7 @@ const galleryFields = {
 const galleryDisplayKey = "kcua-gallery-display";
 const galleryFieldKeys = Object.keys(galleryFields);
 const galleryFontRange = {min: 8, max: 48};
-const galleryGroupPageSize = 8;
+const accessionLengths = {parent: 5, branch: 8, detail: 12};
 let galleryDefaults = galleryDisplaySettings();
 let galleryDisplay = galleryDefaults;
 
@@ -53,10 +53,12 @@ function galleryDisplaySettings(saved, defaults) {
     .find((field) => field?.useBackground === true);
   const background = saved?.infoBackground ?? (legacy && {enabled: true, color: legacy.background, opacity: legacy.backgroundOpacity});
   const opacity = background?.opacity;
+  const grouping = saved?.accessionGrouping;
+  const accessionGrouping = grouping === "base" ? "parent" : grouping === "full" ? "detail" : grouping;
   return {
     placement: ["overlay", "separate"].includes(saved?.placement) ? saved.placement : (defaults?.placement ?? "separate"),
     groupAccessions: boolean(saved?.groupAccessions, defaults?.groupAccessions ?? true),
-    accessionGrouping: ["base", "full"].includes(saved?.accessionGrouping) ? saved.accessionGrouping : (defaults?.accessionGrouping ?? "base"),
+    accessionGrouping: Object.hasOwn(accessionLengths, accessionGrouping) ? accessionGrouping : defaults?.accessionGrouping ?? "parent",
     infoBackground: {
       enabled: boolean(background?.enabled, defaults?.infoBackground.enabled ?? false),
       color: validColor(background?.color) ? background.color.toLowerCase() : defaults?.infoBackground.color ?? "#fffefa",
@@ -283,11 +285,7 @@ function bindGalleryDisplaySettings() {
   }, true);
   form.addEventListener("submit", (event) => {
     event.preventDefault();
-    const settings = readGalleryDisplayForm(form);
-    if (settings.groupAccessions !== galleryDisplay.groupAccessions || settings.accessionGrouping !== galleryDisplay.accessionGrouping) {
-      state.galleryGroupLimits.clear();
-    }
-    galleryDisplay = settings;
+    galleryDisplay = readGalleryDisplayForm(form);
     try {
       const json = JSON.stringify(galleryDisplay);
       if (json === JSON.stringify(galleryDefaults)) localStorage.removeItem(galleryDisplayKey);
@@ -331,54 +329,80 @@ function galleryMedia(picture, info, overlay, work, showMargins = false) {
   </div>`;
 }
 
-function accessionOf(work) {
-  return galleryDisplay.accessionGrouping === "base" && /^\d{12}$/.test(work.id) ? work.id.slice(0, -3) : work.id;
+function accessionParts(id) {
+  if (typeof id !== "string" || !/^\d{12}$/.test(id)) return null;
+  return {parent: id.slice(0, accessionLengths.parent), branch: id.slice(accessionLengths.parent, accessionLengths.branch), detail: id.slice(accessionLengths.branch)};
+}
+
+function galleryAccessionLabel(work, showPath = false) {
+  const parts = accessionParts(work.id);
+  if (!parts) return "";
+  const path = showPath ? `親番 ${parts.parent} / 枝番 ${parts.branch} / ` : "";
+  return `<small class="gallery-accession-label">${path}細分類 ${parts.detail}</small>`;
+}
+
+function groupAccessions(works, level) {
+  const groups = new Map();
+  const entries = [];
+  for (const work of works) {
+    if (!accessionParts(work.id)) {
+      entries.push(work);
+      continue;
+    }
+    const id = work.id.slice(0, accessionLengths[level]);
+    if (!groups.has(id)) {
+      const group = {id, level, items: [], count: 0};
+      groups.set(id, group);
+      entries.push(group);
+    }
+    const group = groups.get(id);
+    group.items.push(work);
+    group.count++;
+  }
+  if (level === "parent") {
+    for (const group of groups.values()) {
+      if (group.count > 1) group.items = groupAccessions(group.items, "branch");
+    }
+  }
+  return entries;
 }
 
 function galleryEntries(works) {
-  if (!galleryDisplay.groupAccessions) return works;
-  const groups = new Map();
-  for (const work of works) {
-    const id = accessionOf(work);
-    if (!groups.has(id)) groups.set(id, []);
-    groups.get(id).push(work);
-  }
-  return Array.from(groups, ([id, items]) => items.length === 1 ? items[0] : {id, items});
+  return galleryDisplay.groupAccessions ? groupAccessions(works, galleryDisplay.accessionGrouping) : works;
 }
 
-const galleryGroupLimit = (id) => state.galleryGroupLimits.get(id) ?? galleryGroupPageSize;
-const galleryGroupCount = (total, shown) => shown >= total ? `${number.format(total)}件` : `${number.format(total)}件中${number.format(shown)}件を表示`;
-const galleryDimensionKey = () => `gallery:${state.route}`;
-
 function galleryGroupMarkup(group, cards = "") {
-  const id = escape(group.id);
-  const limit = galleryGroupLimit(group.id);
-  return `<section class="gallery-group" data-gallery-group="${id}" aria-labelledby="galleryGroup-${id}">
+  const {id, level, count} = group;
+  const title = level === "parent" ? `親番 ${id}` : level === "branch"
+    ? `枝番 ${id.slice(accessionLengths.parent)}` : `細分類 ${id.slice(accessionLengths.branch)}`;
+  const context = level !== "parent" ? id : count === 1 ? `枝番 ${accessionParts(group.items[0].id).branch}` : "";
+  return `<section class="gallery-group${count === 1 ? " is-single" : ""}" data-gallery-group="${id}" data-level="${level}" aria-labelledby="galleryGroup-${id}">
     <header class="gallery-group-heading">
-      <h3 id="galleryGroup-${id}" tabindex="-1">資料番号 ${id}</h3>
-      <small class="gallery-group-count" aria-live="polite">${galleryGroupCount(group.items.length, limit)}</small>
+      <h3 id="galleryGroup-${id}" tabindex="-1">${title}</h3>
+      ${context ? `<small class="gallery-group-context">${context}</small>` : ""}
+      <small class="gallery-group-count">${number.format(count)}件</small>
     </header>
     <div class="gallery-group-items">${cards}</div>
-    <button type="button" class="gallery-group-more quiet" data-gallery-group-more="${id}"
-      aria-label="グループ内をさらに表示（資料番号 ${id}）" ${group.items.length <= limit ? "hidden" : ""}>グループ内をさらに表示</button>
   </section>`;
 }
 
+function galleryCardMarkup(entry, index, level) {
+  if (!entry.items) return card(entry, index, level === "parent" || level === "branch");
+  const cards = entry.items.map((item) => galleryCardMarkup(item, pageSize, entry.level)).join("");
+  return galleryGroupMarkup(entry, cards);
+}
+
 function renderGalleryCards(grid, entries, appendFrom) {
-  const markup = entries.slice(appendFrom).map((entry, index) => {
-    if (!entry.items) return card(entry, appendFrom + index);
-    const cards = entry.items.slice(0, galleryGroupLimit(entry.id)).map((work) => card(work, pageSize)).join("");
-    return galleryGroupMarkup(entry, cards);
-  }).join("");
+  const markup = entries.slice(appendFrom).map((entry, index) => galleryCardMarkup(entry, appendFrom + index)).join("");
   if (appendFrom) grid.insertAdjacentHTML("beforeend", markup);
   else grid.innerHTML = markup;
 }
 
-function renderGalleryDimensions(grid, entries) {
+function renderGalleryDimensions(grid, entries, key = `gallery:${state.route}`) {
   const sections = [];
   let singles;
   for (const entry of entries) {
-    if (entry.items) {
+    if (entry.items && entry.count > 1) {
       sections.push(entry);
       singles = null;
     } else {
@@ -386,37 +410,17 @@ function renderGalleryDimensions(grid, entries) {
         singles = [];
         sections.push(singles);
       }
-      singles.push(entry);
+      singles.push(entry.items?.[0] ?? entry);
     }
   }
   grid.innerHTML = sections.map((section) => Array.isArray(section) ? "<div></div>" : galleryGroupMarkup(section)).join("");
   sections.forEach((section, index) => {
     const host = grid.children[index];
     if (Array.isArray(section)) {
-      const key = sections.length === 1 ? galleryDimensionKey() : `${galleryDimensionKey()}:works:${section[0].id}`;
-      renderDimensionBoard(host, section, key);
+      const boardKey = sections.length === 1 ? key : `${key}:works:${section[0].id}`;
+      renderDimensionBoard(host, section, boardKey);
     } else {
-      const items = section.items.slice(0, galleryGroupLimit(section.id));
-      renderDimensionBoard(host.querySelector(".gallery-group-items"), items, `${galleryDimensionKey()}:group:${section.id}`);
+      renderGalleryDimensions(host.querySelector(".gallery-group-items"), section.items, `${key}:group:${section.id}`);
     }
   });
-}
-
-function loadMoreGalleryGroup(button) {
-  const id = button.dataset.galleryGroupMore;
-  const items = filteredGallery().filter((work) => accessionOf(work) === id);
-  const start = galleryGroupLimit(id);
-  const limit = Math.min(items.length, start + galleryGroupPageSize);
-  if (limit <= start) return;
-  state.galleryGroupLimits.set(id, limit);
-  const section = button.closest(".gallery-group");
-  const host = section.querySelector(".gallery-group-items");
-  if ($("#galleryGrid").classList.contains("is-dimension-grid")) {
-    renderDimensionBoard(host, items.slice(0, limit), `${galleryDimensionKey()}:group:${id}`);
-  } else {
-    host.insertAdjacentHTML("beforeend", items.slice(start, limit).map((work) => card(work, pageSize)).join(""));
-  }
-  section.querySelector(".gallery-group-count").textContent = galleryGroupCount(items.length, limit);
-  button.hidden = items.length <= limit;
-  focusGalleryEntry(items[start]);
 }

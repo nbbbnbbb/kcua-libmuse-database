@@ -138,10 +138,11 @@
             <ol id="galleryFieldSettings"></ol>
             <p id="galleryFieldOrderStatus" class="sr-only" role="status"></p>
           </fieldset>
-          <label class="checkbox"><input type="checkbox" name="groupAccessions">同じ資料番号の資料を一覧内でまとめる</label>
-          <label class="form-stack">まとめる資料番号<select name="accessionGrouping">
-            <option value="base">枝番を除く（先頭9桁）</option>
-            <option value="full">枝番を含む（12桁）</option>
+          <label class="checkbox"><input type="checkbox" name="groupAccessions">資料番号で一覧を枠に分ける</label>
+          <label class="form-stack">まとめる単位<select name="accessionGrouping">
+            <option value="parent">親番（5桁）ごとに、枝番を入れ子で表示</option>
+            <option value="branch">ファイリング単位（親番と枝番の8桁）</option>
+            <option value="detail">細分類（資料番号の全12桁）</option>
           </select></label>
           <details id="galleryPublishSettings" class="gallery-publish-settings" hidden>
             <summary>公開版の既定設定を変更</summary>

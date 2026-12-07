@@ -34,7 +34,7 @@ const state = {
   route: "", works: [], byId: new Map(), notes: {}, compare: [], relations: [],
   category: "すべて", shown: pageSize, detailId: "", scale: null, viewerScale: 1, viewerWork: null,
   focus: "", relationDraft: {}, showMargins: false, queue: Promise.resolve(),
-  galleryView: "gallery", gallerySettings: {}, galleryGroupLimits: new Map(),
+  galleryView: "gallery", gallerySettings: {},
   selectedTags: new Map(), tagOptions: new Map(), tagSearch: null,
   quarantine: null, quarantineById: new Map(), quarantineCount: 0, quarantinePending: null, quarantineError: "",
 };
@@ -205,7 +205,7 @@ function imageStatus(work) {
 
 const hasImage = (work) => Boolean(work.image);
 
-function card(work, index) {
+function card(work, index, showDetail = false) {
   const note = noteOf(work.id);
   const isSelected = selected(work.id);
   const isolated = state.route === "quarantine";
@@ -213,6 +213,7 @@ function card(work, index) {
   const info = galleryInfo(work, overlay);
   const picture = `<button class="card-picture" data-detail="${work.id}" aria-label="${escape(titleOf(work))}の資料詳細">${imageMarkup(work, index < 8)}</button>`;
   return `<article class="card" data-card="${work.id}">
+    ${showDetail ? galleryAccessionLabel(work) : ""}
     ${galleryMedia(picture, info, overlay, work)}
     ${(!overlay && info) || !isolated ? `<div class="card-body">
       ${overlay ? "" : info}
@@ -399,10 +400,10 @@ function renderGalleryResults(filtered, appendFrom = 0) {
 
 function focusGalleryEntry(entry) {
   if (!entry) return;
-  const id = CSS.escape(entry.id);
-  const selector = entry.items ? `[data-gallery-group="${id}"] .gallery-group-heading h3` :
-    `[data-card="${id}"] .card-picture, [data-dimension-card="${id}"] button`;
-  $("#galleryGrid").querySelector(selector)?.focus();
+  const grid = $("#galleryGrid");
+  const heading = entry.items && grid.querySelector(`[data-gallery-group="${CSS.escape(entry.id)}"] .gallery-group-heading h3`);
+  const id = CSS.escape(entry.items?.[0].id ?? entry.id);
+  (heading || grid.querySelector(`[data-card="${id}"] .card-picture, [data-dimension-card="${id}"] button`))?.focus();
 }
 
 function refreshWorkButtons(id) {
@@ -694,6 +695,7 @@ function dimensionCard(work, key, highlighted, movable) {
   const media = work.image ? `<button type="button" class="measure-box" data-viewer="${work.id}" aria-label="${label}" ${size}>${picture}</button>` :
     `<div class="measure-box" ${size} aria-label="${escape(imageStatus(work))}"></div>`;
   return `<article class="dimension-card${highlighted === work.id ? " is-highlight" : ""}" data-dimension-card="${work.id}">
+    ${gallery && galleryDisplay.groupAccessions ? galleryAccessionLabel(work, true) : ""}
     ${galleryMedia(media, info, overlay, work, state.showMargins)}
     <div class="dimension-caption">
       ${gallery ? `${overlay ? "" : info}${work.image ? "" : `<p class="hint">${escape(imageStatus(work))}</p>`}` :
@@ -1150,7 +1152,6 @@ function renderRoute() {
   const next = routeURL();
   const route = [...galleryRoutes, "compare", "timeline", "relations"].includes(next) ? next : "gallery";
   if (route !== state.route) {
-    state.galleryGroupLimits.clear();
     if (state.route === "relations") {
       gatherRelationDraft();
       networkView?.destroy();
@@ -1199,7 +1200,6 @@ function renderRoute() {
 }
 
 function applyFilters() {
-  state.galleryGroupLimits.clear();
   state.shown = pageSize;
   resetDimensionOrder(`gallery:${state.route}`);
   renderGallery();
@@ -1217,7 +1217,6 @@ function handleClick(event) {
   const button = event.target.closest("button");
   if (!button || button.disabled) return;
   const action = button.dataset;
-  if (action.galleryGroupMore) loadMoreGalleryGroup(button);
   if (action.detail) openDetail(action.detail);
   if (action.viewer) openViewer(action.viewer);
   if (action.browseTag) {
