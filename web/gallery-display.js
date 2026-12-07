@@ -58,6 +58,7 @@ function galleryDisplaySettings(saved, defaults) {
   const accessionGrouping = grouping === "base" ? "parent" : grouping === "full" ? "detail" : grouping;
   return {
     placement: ["overlay", "separate"].includes(saved?.placement) ? saved.placement : (defaults?.placement ?? "separate"),
+    showActions: boolean(saved?.showActions, defaults?.showActions ?? true),
     groupAccessions: boolean(saved?.groupAccessions, defaults?.groupAccessions ?? true),
     accessionGrouping: Object.hasOwn(accessionLengths, accessionGrouping) ? accessionGrouping : defaults?.accessionGrouping ?? "parent",
     infoBackground: {
@@ -85,6 +86,7 @@ async function restoreGalleryDisplay() {
 function fillGalleryDisplayForm(settings) {
   const form = $("#galleryDisplayForm");
   form.elements.placement.value = settings.placement;
+  form.elements.showActions.value = String(settings.showActions);
   form.elements.groupAccessions.checked = settings.groupAccessions;
   form.elements.accessionGrouping.value = settings.accessionGrouping;
   form.elements.infoBackgroundEnabled.checked = settings.infoBackground.enabled;
@@ -112,6 +114,7 @@ function readGalleryDisplayForm(form) {
   const data = new FormData(form);
   return galleryDisplaySettings({
     placement: data.get("placement"), groupAccessions: data.has("groupAccessions"), accessionGrouping: data.get("accessionGrouping"),
+    showActions: data.get("showActions") === "true",
     infoBackground: {
       enabled: data.has("infoBackgroundEnabled"), color: data.get("infoBackgroundColor"), opacity: Number(data.get("infoBackgroundOpacity")),
     },
@@ -222,13 +225,34 @@ function renderGallerySettingsPreview(work, settings) {
   }
   const dimension = state.route !== "quarantine" && dimensions.enabled;
   const showMargins = dimension && state.showMargins;
-  const overlay = settings.placement === "overlay" && hasImage(work);
+  const overlay = settings.placement === "overlay";
   const info = galleryInfo(work, overlay, dimension, settings, true);
+  const actions = galleryWorkActions(work, settings, true);
+  if (dimension && overlay) {
+    const size = comparisonReason(work) ? "" : ` style="${measuredBoxStyle(work)}"`;
+    const picture = `<div class="measure-box${hasImage(work) ? "" : " is-image-missing"}"${size}>${hasImage(work) ? imageMarkup(work, true, showMargins) : ""}</div>`;
+    preview.innerHTML = `<article class="card gallery-dimension-preview" style="--dimension-unit:${dimensions.scale}px">
+      ${galleryMeasureOverlay(picture, info, actions, hasImage(work) ? "" : imageStatus(work))}
+    </article>`;
+    return;
+  }
   const picture = `<div class="card-picture">${imageMarkup(work, true, showMargins)}</div>`;
+  const caption = overlay ? "" : info + actions;
   preview.innerHTML = `<article class="card">
-    ${galleryMedia(picture, info, overlay, work, showMargins)}
-    ${!overlay && info ? `<div class="card-body">${info}</div>` : ""}
+    ${overlay ? galleryThumbnailOverlay(work, picture, info, actions, showMargins) : picture}
+    ${caption ? `<div class="card-body">${caption}</div>` : ""}
   </article>`;
+}
+
+function applyGalleryDisplay(settings) {
+  galleryDisplay = settings;
+  try {
+    const json = JSON.stringify(settings);
+    if (json === JSON.stringify(galleryDefaults)) localStorage.removeItem(galleryDisplayKey);
+    else localStorage.setItem(galleryDisplayKey, json);
+  }
+  catch { toast("このブラウザーに一覧の設定を保存できません。現在開いている画面に適用しました。"); }
+  renderGallery();
 }
 
 function bindGalleryDisplaySettings() {
@@ -238,6 +262,9 @@ function bindGalleryDisplaySettings() {
   const publishStatus = $("#galleryPublishStatus");
   const publishText = $("#galleryPublishText");
   const reset = $("#resetGallerySettings");
+  $("#galleryActionVisibility").addEventListener("change", (event) => {
+    applyGalleryDisplay({...galleryDisplay, showActions: event.target.checked});
+  });
   let previewWork;
   const updatePreview = () => renderGallerySettingsPreview(previewWork, readGalleryDisplayForm(form));
   bindGalleryFieldOrder(dialog, updatePreview);
@@ -286,14 +313,7 @@ function bindGalleryDisplaySettings() {
   }, true);
   form.addEventListener("submit", (event) => {
     event.preventDefault();
-    galleryDisplay = readGalleryDisplayForm(form);
-    try {
-      const json = JSON.stringify(galleryDisplay);
-      if (json === JSON.stringify(galleryDefaults)) localStorage.removeItem(galleryDisplayKey);
-      else localStorage.setItem(galleryDisplayKey, json);
-    }
-    catch { toast("このブラウザーに一覧の設定を保存できません。現在開いている画面に適用しました。"); }
-    renderGallery();
+    applyGalleryDisplay(readGalleryDisplayForm(form));
     dialog.close();
   });
 }
@@ -318,14 +338,39 @@ function galleryInfo(work, overlay, dimension = false, settings = galleryDisplay
   return `<div class="gallery-info${overlay ? " is-overlay" : ""}${tint ? " has-background" : ""}"${style}>${fields}</div>`;
 }
 
-function galleryMedia(picture, info, overlay, work, showMargins = false) {
-  if (!overlay || !info) return picture;
+function galleryWorkActions(work, settings = galleryDisplay, preview = false) {
+  if (!settings.showActions || state.route === "quarantine") return "";
+  const compared = selected(work.id);
+  const shortlisted = noteOf(work.id).shortlisted;
+  const id = escape(work.id);
+  const buttons = [
+    [compared ? "比較に追加済み" : "比較に追加", `data-compare="${id}" aria-pressed="${compared}"`],
+    [shortlisted ? "候補に保存済み" : "候補に追加", `data-shortlist="${id}" aria-pressed="${shortlisted}"`],
+    ["関係図で見る", `data-graph-focus="${id}" data-graph-editor`],
+  ];
+  return `<div class="card-controls gallery-work-actions">${buttons.map(([label, attrs]) => preview
+    ? `<span class="gallery-preview-action">${label}</span>` : `<button type="button" ${attrs}>${label}</button>`).join("")}</div>`;
+}
+
+function galleryOverlayContent(info, actions, status = "") {
+  if (!info && !actions && !status) return "";
+  const caption = info || status ? `<div class="gallery-overlay-caption">
+    ${status ? `<p class="gallery-overlay-status">${escape(status)}</p>` : ""}${info}</div>` : "";
+  return `<div class="gallery-overlay-content">${actions}${caption}</div>`;
+}
+
+function galleryMeasureOverlay(picture, info, actions, status) {
+  return `<div class="gallery-measure-overlay">${picture}${galleryOverlayContent(info, actions, status)}</div>`;
+}
+
+function galleryThumbnailOverlay(work, picture, info, actions, showMargins = false) {
+  if (!info && !actions) return picture;
   const bounds = !showMargins && cropBounds(work);
   const ratio = bounds ? (bounds[2] - bounds[0]) / (bounds[3] - bounds[1]) : work.pixels?.[0] / work.pixels?.[1];
   const fit = Number.isFinite(ratio) && ratio > 0;
-  return `<div class="gallery-media">${picture}
+  return `<div class="gallery-media${actions ? " has-overlay-actions" : ""}">${picture}
     <div class="gallery-overlay-frame">
-      <div class="gallery-overlay-art${fit ? " is-fit" : ""}" ${fit ? `style="--art-ratio:${ratio}"` : ""}>${info}</div>
+      <div class="gallery-overlay-art${fit ? " is-fit" : ""}" ${fit ? `style="--art-ratio:${ratio}"` : ""}>${galleryOverlayContent(info, actions)}</div>
     </div>
   </div>`;
 }

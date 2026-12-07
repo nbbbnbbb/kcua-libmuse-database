@@ -206,23 +206,15 @@ function imageStatus(work) {
 const hasImage = (work) => Boolean(work.image);
 
 function card(work, index, showDetail = false) {
-  const note = noteOf(work.id);
-  const isSelected = selected(work.id);
-  const isolated = state.route === "quarantine";
-  const overlay = galleryDisplay.placement === "overlay" && hasImage(work);
+  const overlay = galleryDisplay.placement === "overlay";
   const info = galleryInfo(work, overlay);
+  const actions = galleryWorkActions(work);
   const picture = `<button class="card-picture" data-detail="${work.id}" aria-label="${escape(titleOf(work))}の資料詳細">${imageMarkup(work, index < 8)}</button>`;
+  const caption = overlay ? "" : info + actions;
   return `<article class="card" data-card="${work.id}">
     ${showDetail ? galleryAccessionLabel(work) : ""}
-    ${galleryMedia(picture, info, overlay, work)}
-    ${(!overlay && info) || !isolated ? `<div class="card-body">
-      ${overlay ? "" : info}
-      ${isolated ? "" : `<div class="card-controls">
-        <button type="button" data-shortlist="${work.id}" aria-pressed="${note.shortlisted}">${note.shortlisted ? "候補に保存済み" : "候補に追加"}</button>
-        <button type="button" data-compare="${work.id}" aria-pressed="${isSelected}">${isSelected ? "比較に追加済み" : "比較に追加"}</button>
-        <button type="button" data-graph-focus="${work.id}" data-graph-editor>関係図で見る</button>
-      </div>`}
-    </div>` : ""}
+    ${overlay ? galleryThumbnailOverlay(work, picture, info, actions) : picture}
+    ${caption ? `<div class="card-body">${caption}</div>` : ""}
   </article>`;
 }
 
@@ -358,6 +350,8 @@ function renderGallery() {
   $("#quarantineNotice").hidden = !isolated;
   $("#categoryTabs").hidden = isolated;
   $("#galleryDimensions").innerHTML = dimensionToolbar(isolated);
+  $("#galleryActionsOption").hidden = isolated;
+  $("#galleryActionVisibility").checked = galleryDisplay.showActions;
   $("#galleryTitle").textContent = isolated ? "隔離資料" : candidateView ? "検討候補" : "収蔵品一覧";
   $("#catalogStats").textContent = candidateView
     ? `候補 ${number.format(list.length)}件`
@@ -692,26 +686,26 @@ function dimensionCard(work, key, highlighted, movable) {
   const picture = imageMarkup(work, false, state.showMargins);
   const label = escape(`${titleOf(work)}のフルサイズ画像`);
   const gallery = key.startsWith("gallery:");
-  const overlay = gallery && galleryDisplay.placement === "overlay" && hasImage(work);
+  const overlay = gallery && galleryDisplay.placement === "overlay";
   const info = gallery ? galleryInfo(work, overlay, true) : "";
+  const actions = gallery ? galleryWorkActions(work) : "";
+  const imageLabel = work.image ? "" : imageStatus(work);
   const media = work.image ? `<button type="button" class="measure-box" data-viewer="${work.id}" aria-label="${label}" ${size}>${picture}</button>` :
-    `<div class="measure-box" ${size} aria-label="${escape(imageStatus(work))}"></div>`;
+    `<div class="measure-box is-image-missing" ${size} aria-label="${escape(imageLabel)}"></div>`;
+  const controls = gallery ? (overlay ? "" : actions) : key === "compare" ? `<button type="button" data-remove="${work.id}">外す</button>` : `
+    <button type="button" data-compare="${work.id}" aria-pressed="${selected(work.id)}">${selected(work.id) ? "比較に追加済み" : "比較に追加"}</button>
+    <button type="button" data-shortlist="${work.id}" aria-pressed="${noteOf(work.id).shortlisted}">${noteOf(work.id).shortlisted ? "候補に保存済み" : "候補に追加"}</button>`;
+  const toolbar = `${movable ? dimensionHandle(titleOf(work)) : ""}${gallery && !galleryDisplay.fields.title.enabled
+    ? `<button type="button" data-detail="${work.id}">資料詳細</button>` : ""}${controls}`;
   return `<article class="dimension-card${highlighted === work.id ? " is-highlight" : ""}" data-dimension-card="${work.id}">
     ${gallery && galleryDisplay.groupAccessions ? galleryAccessionLabel(work, true) : ""}
-    ${galleryMedia(media, info, overlay, work, state.showMargins)}
+    ${overlay ? galleryMeasureOverlay(media, info, actions, imageLabel) : media}
     <div class="dimension-caption">
-      ${gallery ? `${overlay ? "" : info}${work.image ? "" : `<p class="hint">${escape(imageStatus(work))}</p>`}` :
+      ${gallery ? (overlay ? "" : `${info}${imageLabel ? `<p class="hint">${escape(imageLabel)}</p>` : ""}`) :
       `<h3 class="card-title">${detailButton(work)}</h3>
       <p class="hint">${escape(artistOf(work))} · ${escape(dateOf(work))}</p>
-      <p class="hint"${reason ? ` title="${escape(reason)}"` : ""}>${reason ? "寸法要確認" : `縦 ${work.height} × 横 ${work.width} cm`}${work.image ? "" : ` · ${escape(imageStatus(work))}`}</p>`}
-      <div class="dimension-actions">
-        ${movable ? dimensionHandle(titleOf(work)) : ""}
-        ${gallery && !galleryDisplay.fields.title.enabled ? `<button type="button" data-detail="${work.id}">資料詳細</button>` : ""}
-        ${key === "compare" ? `<button type="button" data-remove="${work.id}">外す</button>` : `
-        <button type="button" data-compare="${work.id}" aria-pressed="${selected(work.id)}">${selected(work.id) ? "比較に追加済み" : "比較に追加"}</button>
-        <button type="button" data-shortlist="${work.id}" aria-pressed="${noteOf(work.id).shortlisted}">${noteOf(work.id).shortlisted ? "候補に保存済み" : "候補に追加"}</button>
-        ${gallery ? `<button type="button" data-graph-focus="${work.id}" data-graph-editor>関係図で見る</button>` : ""}`}
-      </div>
+      <p class="hint"${reason ? ` title="${escape(reason)}"` : ""}>${reason ? "寸法要確認" : `縦 ${work.height} × 横 ${work.width} cm`}${imageLabel ? ` · ${escape(imageLabel)}` : ""}</p>`}
+      ${toolbar ? `<div class="dimension-actions">${toolbar}</div>` : ""}
     </div>
   </article>`;
 }
@@ -783,14 +777,7 @@ function renderDimensionBoard(host, works, key, layout = dimensions.layout, high
   function arrange() {
     lastWidth = board.clientWidth || lastWidth;
     if (!lastWidth) return;
-    const sizes = cards.map((card) => {
-      const media = card.querySelector(".gallery-media");
-      if (media) {
-        const image = media.firstElementChild;
-        media.classList.toggle("overlay-below", image.offsetWidth < 100 || image.offsetHeight < 64);
-      }
-      return {card, id: card.dataset.dimensionCard, width: card.offsetWidth, height: card.offsetHeight};
-    });
+    const sizes = cards.map((card) => ({card, id: card.dataset.dimensionCard, width: card.offsetWidth, height: card.offsetHeight}));
     positions = packDimensionCards(sizes, lastWidth, gap);
     let width = lastWidth;
     let height = 0;
