@@ -695,3 +695,108 @@ body:has(dialog[open]) { overflow: hidden; }
   .network-search { min-width: 0; }
   .network-search-actions button { padding-inline: .55rem; }
 }
+
+/* Quick position picker shared with the detailed display preferences. */
+.gallery-placement-picker {
+  display: inline-flex;
+  gap: .16rem;
+  max-width: 100%;
+  padding: .13rem;
+  border: 1px solid var(--line);
+  border-radius: .48rem;
+  background: var(--white);
+}
+.gallery-placement-picker button {
+  min-width: 0;
+  min-height: 2.15rem;
+  padding: .28rem .65rem;
+  border-color: transparent;
+  font-size: .82rem;
+  white-space: nowrap;
+}
+.gallery-placement-picker button[aria-pressed="true"] {
+  border-color: #879d89;
+  font-weight: 700;
+}
+.gallery-display-tools > .gallery-placement-picker { margin: .62rem 0; }
+
+@media (max-width: 520px) {
+  #galleryPanel .hero { min-height: 122px; }
+  #galleryPanel .hero + .page-heading { margin: 1rem 0 .65rem; }
+  #galleryPanel .page-heading { gap: .28rem; }
+  #galleryPanel .category-tabs { gap: .12rem; }
+  #galleryPanel .category-tabs button { min-height: 44px; padding-inline: .55rem; }
+  #galleryPanel .filters {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .42rem;
+    margin-top: .68rem;
+    align-items: stretch;
+  }
+  #galleryPanel .filters .search { grid-column: 1 / -1; }
+  #galleryPanel .filters .checkbox { padding-inline: .25rem; }
+  #galleryPanel .filters :is(input, select, button) { min-height: 44px; }
+  #galleryPanel .filters :is(input, select), #galleryPanel .extra-filters :is(input, select) { font-size: 16px; }
+  #galleryPanel .filters select, #galleryPanel .extra-filters :is(input, select) { width: 100%; }
+  #galleryPanel .filters button { padding-inline: .4rem; overflow-wrap: anywhere; }
+  #galleryPanel .extra-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .42rem; padding: .6rem; }
+  #galleryPanel .extra-filters label:first-child { grid-column: 1 / -1; }
+  #galleryPanel .extra-filters button { grid-column: 1 / -1; min-height: 44px; }
+  #galleryPanel .tag-filters { padding: .62rem; }
+  #galleryPanel .tag-query { font-size: 16px; width: 100%; }
+  #galleryPanel .dimension-tools { gap: .34rem .58rem; margin: .34rem 0; }
+  #galleryPanel .size-control { white-space: normal; }
+  #galleryPanel .gallery-display-tools { gap: .28rem .58rem; }
+  #galleryPanel .gallery-display-tools > * { min-width: 0; }
+  #galleryPanel .gallery-placement-picker { margin: .5rem 0 .08rem; }
+  #galleryPanel .gallery-placement-picker button { min-height: 44px; }
+  #galleryPanel #galleryActionsOption { margin-block: .25rem; }
+
+  /* Let a phone read full titles at the default size; the size slider still works. */
+  #galleryGrid:not(.is-dimension-grid) { --gallery-columns: 1; }
+  #galleryGrid:not(.is-dimension-grid) .gallery-group { padding: .36rem; }
+  #galleryGrid:not(.is-dimension-grid) .gallery-group-heading { gap: .16rem .42rem; }
+  #galleryGrid:not(.is-dimension-grid) .gallery-group > summary { min-height: 32px; align-items: center; }
+  #galleryGrid:not(.is-dimension-grid) .card-body { padding: .52rem; }
+  #galleryGrid:not(.is-dimension-grid) .card :is(h3, .text-action) {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+  #galleryGrid:not(.is-dimension-grid) .gallery-work-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #galleryGrid:not(.is-dimension-grid) .gallery-work-actions button {
+    min-width: 0;
+    min-height: 44px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  /* Keep captions on the image, but move tapped actions into their own row. */
+  #galleryGrid:not(.is-dimension-grid) .gallery-media { display: grid; grid-template-columns: minmax(0, 1fr); }
+  #galleryGrid:not(.is-dimension-grid) .gallery-media > .card-picture { grid-area: 1 / 1; }
+  #galleryGrid:not(.is-dimension-grid) .gallery-media :is(.gallery-overlay-frame, .gallery-overlay-art, .gallery-overlay-content) { display: contents; }
+  #galleryGrid:not(.is-dimension-grid) .gallery-overlay-caption {
+    grid-area: 1 / 1;
+    z-index: 1;
+    align-self: end;
+    justify-self: start;
+    max-height: 58%;
+    max-width: calc(100% - .8rem);
+    margin: 0 .4rem .4rem;
+    overflow: auto;
+    background: #fffef0ed;
+    border-radius: .28rem;
+  }
+  #galleryGrid:not(.is-dimension-grid) .gallery-overlay-content .gallery-work-actions {
+    grid-area: 2 / 1;
+    gap: .34rem;
+    padding: .4rem;
+  }
+  #galleryGrid:not(.is-dimension-grid) .gallery-overlay-content .gallery-work-actions button {
+    padding: .25rem .35rem;
+    background: var(--white);
+    font-size: .8rem;
+  }
+  #galleryGrid:not(.is-dimension-grid) .gallery-overlay-content .gallery-work-actions button[aria-pressed="true"] { background: var(--pale); }
+}
