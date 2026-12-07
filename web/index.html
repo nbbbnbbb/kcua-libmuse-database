@@ -8,12 +8,15 @@
   <meta name="kcua-catalog-api" content="">
   <title>画の時代、絵の呼吸｜資料データベース</title>
   <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./exhibition.css">
   <script src="./chronology.js" defer></script>
   <script src="./timeline.js" defer></script>
   <script src="./network.js" defer></script>
   <script src="./gallery-display.js" defer></script>
+  <script src="./gallery-defaults-cloud.js" defer></script>
   <script src="./list-export.js" defer></script>
   <script src="./lists.js" defer></script>
+  <script src="./exhibition.js" defer></script>
   <script src="./app.js" defer></script>
 </head>
 <body>
@@ -28,6 +31,7 @@
         <a href="#shortlist" data-route="shortlist"><span aria-hidden="true">◇</span>検討候補<b id="shortlistCount"></b></a>
         <a href="#lists" data-route="lists"><span aria-hidden="true">☰</span><span class="list-nav-label">リスト</span></a>
         <a href="#compare" data-route="compare"><span aria-hidden="true">◫</span>寸法比較<b id="compareCount"></b></a>
+        <a href="#exhibition" data-route="exhibition"><span aria-hidden="true">▤</span>展示設計</a>
         <a href="#timeline" data-route="timeline"><span aria-hidden="true">▥</span>年表</a>
         <a href="#relations" data-route="relations"><span aria-hidden="true">⌘</span>作品の関係</a>
       </nav>
@@ -110,6 +114,44 @@
         </div>
         <div id="compareNotes"></div>
       </section>
+      <section id="exhibitionPanel" class="panel" hidden>
+        <div class="page-heading"><h2>展示設計</h2>
+          <p class="hint">壁の幅・高さを mm で指定し、同じ縮尺で壁面を並べます。</p>
+        </div>
+        <div class="exhibition-toolbar">
+          <label>展示案の名前<input type="text" id="exhibitionName" maxlength="100"></label>
+          <button type="button" class="primary" id="exhibitionSave">下書きを保存</button>
+          <label class="sr-only" for="exhibitionSaved">下書きを開く</label><select id="exhibitionSaved"></select>
+          <button type="button" id="exhibitionNew">新しい案</button>
+          <button type="button" id="exhibitionDelete">下書きを削除</button>
+          <button type="button" id="exhibitionDownload">案を書き出す</button>
+          <button type="button" id="exhibitionUpload">案を読み込む</button>
+          <input id="exhibitionFile" type="file" accept=".json,application/json" hidden>
+        </div>
+        <p class="hint">下書きはこのブラウザーだけに保存します。関係者に渡すときは、書き出したファイルを直接共有してください。</p>
+        <div id="exhibitionCloud" class="exhibition-toolbar" hidden>
+          <label class="sr-only" for="exhibitionPublished">公開案を開く</label><select id="exhibitionPublished"></select>
+          <button type="button" id="exhibitionPublish">全利用者に公開</button>
+          <button type="button" id="exhibitionUnpublish">公開を取り消す</button>
+        </div>
+        <p id="exhibitionStatus" class="hint" role="status"></p>
+        <div class="exhibition-layout">
+          <aside class="exhibition-source">
+            <label for="exhibitionSource">作品を選ぶ</label><select id="exhibitionSource"></select>
+            <p class="hint">作品を壁へドラッグ。タッチでは作品、壁の順にタップ。</p>
+            <div id="exhibitionWorks" class="exhibition-works"></div>
+          </aside>
+          <div>
+            <div class="exhibition-toolbar">
+              <button type="button" id="exhibitionAddWall">＋ 壁を追加</button>
+              <label>全壁共通の表示倍率<input type="range" id="exhibitionZoom" min="40" max="250" step="10" value="100"></label>
+              <span class="hint">作品は矢印キーで 10 mm、Shift を押すと 100 mm 移動。Delete で壁から外します。</span>
+            </div>
+            <div id="exhibitionWalls" class="exhibition-walls" aria-label="壁面一覧"></div>
+          </div>
+        </div>
+      </section>
+
       <section id="timelinePanel" class="panel" hidden>
         <div class="page-heading"><h1>年表</h1><p>年代ごとの作品と出来事を見比べる</p></div>
         <div class="chrono-tag-controls">
