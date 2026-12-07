@@ -47,8 +47,8 @@ function wallPosition(w, i, x, y) {
 }
 const wallFind = (id) => wallPlanner.plan.walls.find((w) => w.id === id);
 const wallWork = (id) => state.byId.get(id) || state.quarantineById.get(id);
-const wallPhoto = (work, priority = "lazy") => work?.image ?
-  '<img class="wall-photo" src="' + escape(work.image) + '" alt="" decoding="async" loading="' + priority + '" data-work-image="' + work.id + '">' : "";
+const wallPhoto = (work, eager = false) => work?.image
+  ? `<span class="wall-photo">${imageMarkup(work, eager)}</span>` : "";
 let wallImagesPending;
 function wallEnsureLinkedWorks() {
   if (state.quarantine !== null || state.quarantineError || wallImagesPending) return;
@@ -104,7 +104,7 @@ function wallRenderBoards() {
         const work=wallWork(i.work), title=work?titleOf(work):i.work;
         const msg=title+"、左 "+i.x+" mm、上 "+i.y+" mm。矢印キーで移動、Deleteで外す";
         return '<button type="button" class="wall-art" draggable="true" data-design-item="'+i.id+'" aria-label="'+escape(msg)+'" title="'+escape(msg)+
-          '" style="--x:'+i.x+';--y:'+i.y+';--w:'+i.w+';--h:'+i.h+'">'+(wallPhoto(work,"eager")||escape(title))+'</button>';
+          '" style="--x:'+i.x+';--y:'+i.y+';--w:'+i.w+';--h:'+i.h+'">'+(wallPhoto(work,true)||escape(title))+'</button>';
       }).join("")+'</div><p class="hint">'+number.format(w.width)+' × '+number.format(w.height)+' mm · '+w.items.length+'点</p></section>';
   }).join("");
   host.scrollLeft=left; host.scrollTop=top;
