@@ -78,10 +78,6 @@
           <button type="button" id="resetFilters" class="quiet">条件をリセット</button>
         </div>
         <div id="galleryDimensions"></div>
-        <div id="galleryFolder" class="gallery-folder-bar" hidden>
-          <button type="button" id="closeGalleryFolder" class="quiet">← 一覧に戻る</button>
-          <h3 id="galleryFolderTitle" tabindex="-1"></h3>
-        </div>
         <p id="galleryResult" class="result-line" aria-live="polite"></p>
         <div id="galleryGrid" class="gallery-grid"></div>
         <button type="button" id="loadMore" class="load-more" hidden>さらに表示</button>
@@ -125,8 +121,11 @@
           <option value="separate">画像の下に別枠表示</option>
           <option value="overlay">画像上にオーバーレイ</option>
         </select></label>
-        <label class="checkbox"><input type="checkbox" name="groupAccessions">同じ資料番号の資料をフォルダにまとめる</label>
-        <p class="hint">末尾3桁の枝番を除いた資料番号でまとめます。</p>
+        <label class="checkbox"><input type="checkbox" name="groupAccessions">同じ資料番号の資料を一覧内でまとめる</label>
+        <label class="form-stack">まとめる資料番号<select name="accessionGrouping">
+          <option value="base">枝番を除く（先頭9桁）</option>
+          <option value="full">枝番を含む（12桁）</option>
+        </select></label>
         <details id="galleryPublishSettings" class="gallery-publish-settings" hidden>
           <summary>公開版の既定設定を変更</summary>
           <p class="hint">編集中の設定をコピーし、GitHub で既定設定ファイルの内容を置き換えてプルリクエストを作成します。<code>main</code> にマージすると、公開版の初期値が更新されます。</p>
@@ -137,7 +136,10 @@
           <p id="galleryPublishStatus" class="hint" role="status"></p>
           <label id="galleryPublishText" class="form-stack" hidden>公開用の設定（JSON）<textarea rows="5" readonly></textarea></label>
         </details>
-        <fieldset><legend>表示項目</legend><div id="galleryFieldSettings"></div></fieldset>
+        <fieldset><legend>表示項目</legend>
+          <p class="hint gallery-opacity-hint">画像に重ねる背景は、不透明度 0% で透明、100% で不透明になります。</p>
+          <div id="galleryFieldSettings"></div>
+        </fieldset>
       </div>
       <div class="gallery-settings-actions">
         <button type="button" class="quiet" id="resetGallerySettings">初期設定に戻す</button>

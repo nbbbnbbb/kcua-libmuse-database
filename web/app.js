@@ -34,7 +34,7 @@ const state = {
   route: "", works: [], byId: new Map(), notes: {}, compare: [], relations: [],
   category: "すべて", shown: pageSize, detailId: "", scale: null, viewerScale: 1, viewerWork: null,
   focus: "", relationDraft: {}, showMargins: false, queue: Promise.resolve(),
-  galleryView: "gallery", gallerySettings: {}, galleryFolder: null,
+  galleryView: "gallery", gallerySettings: {}, galleryGroupLimits: new Map(),
   selectedTags: new Map(), tagOptions: new Map(), tagSearch: null,
   quarantine: null, quarantineById: new Map(), quarantineCount: 0, quarantinePending: null, quarantineError: "",
 };
@@ -206,7 +206,6 @@ function imageStatus(work) {
 const hasImage = (work) => Boolean(work.image);
 
 function card(work, index) {
-  if (work.items) return galleryFolderCard(work);
   const note = noteOf(work.id);
   const isSelected = selected(work.id);
   const isolated = state.route === "quarantine";
@@ -214,7 +213,7 @@ function card(work, index) {
   const info = galleryInfo(work, overlay);
   const picture = `<button class="card-picture" data-detail="${work.id}" aria-label="${escape(titleOf(work))}の資料詳細">${imageMarkup(work, index < 8)}</button>`;
   return `<article class="card" data-card="${work.id}">
-    ${galleryMedia(picture, info, overlay)}
+    ${galleryMedia(picture, info, overlay, work)}
     ${(!overlay && info) || !isolated ? `<div class="card-body">
       ${overlay ? "" : info}
       ${isolated ? "" : `<div class="card-controls">
@@ -367,7 +366,7 @@ function renderGallery() {
     const quantity = category === "すべて" ? list.length : list.filter((work) => work.groups.includes(category)).length;
     return `<button type="button" data-category="${category}" aria-pressed="${state.category === category}">${category}<small>${number.format(quantity)}</small></button>`;
   }).join("");
-  const visible = renderGalleryResults(filtered);
+  renderGalleryResults(filtered);
   if (isolated && state.quarantine === null) {
     $("#galleryResult").textContent = "";
     $("#galleryGrid").innerHTML = state.quarantineError
@@ -375,22 +374,13 @@ function renderGallery() {
         <button type="button" id="retryQuarantine">再読み込み</button></div>`
       : '<div class="empty">隔離資料を読み込んでいます。</div>';
   }
-  return visible;
 }
 
 function renderGalleryResults(filtered, appendFrom = 0) {
-  let folderWorks;
-  if (state.galleryFolder) {
-    folderWorks = filtered.filter((work) => accessionOf(work) === state.galleryFolder.id);
-    if (!folderWorks.length) state.galleryFolder = null;
-  }
-  const folder = state.galleryFolder;
-  $("#galleryFolder").hidden = !folder;
-  if (folder) $("#galleryFolderTitle").textContent = `資料番号 ${folder.id}`;
-  const entries = folder ? folderWorks : galleryEntries(filtered);
-  const shown = folder ? folder.shown : state.shown;
+  const entries = galleryEntries(filtered);
+  const shown = state.shown;
   const visible = entries.slice(0, shown);
-  const count = folder ? folderWorks.length : filtered.length;
+  const count = filtered.length;
   const grouped = entries.length !== count;
   $("#galleryResult").textContent = `${number.format(count)} 件${grouped ? ` / 一覧 ${number.format(entries.length)} 項目` : ""}${
     entries.length > shown ? `（${number.format(shown)} ${grouped ? "項目" : "件"}を表示）` : ""}`;
@@ -399,21 +389,20 @@ function renderGalleryResults(filtered, appendFrom = 0) {
   grid.style.setProperty("--dimension-unit", `${dimensions.scale}px`);
   const compare = state.route !== "quarantine" && dimensions.enabled && visible.length > 0;
   grid.classList.toggle("is-dimension-grid", compare);
-  const layoutKey = folder ? `:folder:${folder.id}` : galleryDisplay.groupAccessions ? ":folders" : "";
-  if (compare) renderDimensionBoard(grid, visible, `gallery:${state.route}${layoutKey}`);
-  else if (appendFrom) grid.insertAdjacentHTML("beforeend", visible.slice(appendFrom).map((work) => card(work, appendFrom)).join(""));
-  else grid.innerHTML = visible.length ? visible.map(card).join("") :
+  if (compare) renderGalleryDimensions(grid, visible);
+  else if (visible.length) renderGalleryCards(grid, visible, appendFrom);
+  else grid.innerHTML =
     `<div class="empty">${state.route === "shortlist" && !gallerySet().length ? '候補は収蔵品一覧の「候補に追加」から保存できます。<br><a href="#gallery">収蔵品一覧</a>' : "条件に合う資料がありません。"}</div>`;
   $("#loadMore").hidden = entries.length <= shown;
   return visible;
 }
 
-function focusGalleryEntry(entry, options) {
+function focusGalleryEntry(entry) {
   if (!entry) return;
   const id = CSS.escape(entry.id);
-  const selector = entry.items ? `[data-gallery-folder="${id}"]` :
+  const selector = entry.items ? `[data-gallery-group="${id}"] .gallery-group-heading h3` :
     `[data-card="${id}"] .card-picture, [data-dimension-card="${id}"] button`;
-  $("#galleryGrid").querySelector(selector)?.focus(options);
+  $("#galleryGrid").querySelector(selector)?.focus();
 }
 
 function refreshWorkButtons(id) {
@@ -695,7 +684,6 @@ function dimensionHandle(title) {
 }
 
 function dimensionCard(work, key, highlighted, movable) {
-  if (work.items) return galleryFolderCard(work, true, movable);
   const reason = comparisonReason(work);
   const size = reason ? "" : `style="${measuredBoxStyle(work)}"`;
   const picture = imageMarkup(work, false, state.showMargins);
@@ -706,7 +694,7 @@ function dimensionCard(work, key, highlighted, movable) {
   const media = work.image ? `<button type="button" class="measure-box" data-viewer="${work.id}" aria-label="${label}" ${size}>${picture}</button>` :
     `<div class="measure-box" ${size} aria-label="${escape(imageStatus(work))}"></div>`;
   return `<article class="dimension-card${highlighted === work.id ? " is-highlight" : ""}" data-dimension-card="${work.id}">
-    ${galleryMedia(media, info, overlay)}
+    ${galleryMedia(media, info, overlay, work, state.showMargins)}
     <div class="dimension-caption">
       ${gallery ? `${overlay ? "" : info}${work.image ? "" : `<p class="hint">${escape(imageStatus(work))}</p>`}` :
       `<h3 class="card-title">${detailButton(work)}</h3>
@@ -1162,7 +1150,7 @@ function renderRoute() {
   const next = routeURL();
   const route = [...galleryRoutes, "compare", "timeline", "relations"].includes(next) ? next : "gallery";
   if (route !== state.route) {
-    state.galleryFolder = null;
+    state.galleryGroupLimits.clear();
     if (state.route === "relations") {
       gatherRelationDraft();
       networkView?.destroy();
@@ -1211,7 +1199,7 @@ function renderRoute() {
 }
 
 function applyFilters() {
-  state.galleryFolder = null;
+  state.galleryGroupLimits.clear();
   state.shown = pageSize;
   resetDimensionOrder(`gallery:${state.route}`);
   renderGallery();
@@ -1229,18 +1217,7 @@ function handleClick(event) {
   const button = event.target.closest("button");
   if (!button || button.disabled) return;
   const action = button.dataset;
-  if (action.galleryFolder) {
-    state.galleryFolder = {id: action.galleryFolder, shown: pageSize, scroll: window.scrollY};
-    renderGallery();
-    $("#galleryFolderTitle").focus();
-  }
-  if (button.id === "closeGalleryFolder" && state.galleryFolder) {
-    const {id, scroll} = state.galleryFolder;
-    state.galleryFolder = null;
-    const entries = renderGallery();
-    focusGalleryEntry(entries.find((entry) => entry.id === id), {preventScroll: true});
-    window.scrollTo(0, scroll);
-  }
+  if (action.galleryGroupMore) loadMoreGalleryGroup(button);
   if (action.detail) openDetail(action.detail);
   if (action.viewer) openViewer(action.viewer);
   if (action.browseTag) {
@@ -1331,9 +1308,8 @@ function handleClick(event) {
     toast("関係を削除しました。");
   });
   if (button.id === "loadMore") {
-    const page = state.galleryFolder || state;
-    const start = page.shown;
-    page.shown += pageSize;
+    const start = state.shown;
+    state.shown += pageSize;
     focusGalleryEntry(renderGalleryResults(filteredGallery(), start)[start]);
   }
   if (button.id === "autoScale") {
