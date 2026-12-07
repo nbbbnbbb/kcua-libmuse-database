@@ -1531,7 +1531,7 @@ async function initialize() {
     exportLink.title = "このブラウザーの検討記録をJSONで書き出す";
     exportLink.addEventListener("click", exportBrowserReview);
   }
-  const [catalog, review] = await Promise.all([loadCatalog("catalog"), request("/api/review")]);
+  const [catalog, review] = await Promise.all([loadCatalog("catalog"), request("/api/review"), restoreGalleryDisplay()]);
   state.works = prepareWorks(catalog.works);
   state.byId = new Map(state.works.map((work) => [work.id, work]));
   state.quarantineCount = catalog.quarantine_count;
@@ -1540,7 +1540,6 @@ async function initialize() {
   restoreNetwork();
   restoreTimeline();
   restoreDimensions();
-  restoreGalleryDisplay();
   selectScopes(false);
   $("#heroImages").innerHTML = featured.slice(0, 3).map((id) => state.byId.get(id))
     .filter((work) => work?.image).map((work) => `<button class="hero-image" data-detail="${work.id}"
