@@ -32,11 +32,14 @@ STATIC = {
     "/style.css": ROOT / "web" / "style.css",
     "/app.js": ROOT / "web" / "app.js",
     "/gallery-display.js": ROOT / "web" / "gallery-display.js",
+    "/gallery-defaults-cloud.js": ROOT / "web" / "gallery-defaults-cloud.js",
     "/network.js": ROOT / "web" / "network.js",
     "/chronology.js": ROOT / "web" / "chronology.js",
     "/timeline.js": ROOT / "web" / "timeline.js",
     "/lists.js": ROOT / "web" / "lists.js",
     "/list-export.js": ROOT / "web" / "list-export.js",
+    "/exhibition.css": ROOT / "web" / "exhibition.css",
+    "/exhibition.js": ROOT / "web" / "exhibition.js",
 }
 IMAGE_PATH = re.compile(r"/images/([a-f0-9]{64}\.(?:jpg|png|gif|webp))")
 MUSEUM_IMAGE = re.compile(r"https://libmuse\.kcua\.ac\.jp/muse/cgi-bin/opac/(\d+)\.(?:jpe?g|png|gif|webp)", re.I)
