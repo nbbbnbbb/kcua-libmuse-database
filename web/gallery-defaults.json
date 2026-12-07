@@ -1,5 +1,5 @@
 {
   "placement": "separate",
   "groupAccessions": true,
-  "accessionGrouping": "base"
+  "accessionGrouping": "parent"
 }

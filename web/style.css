@@ -129,6 +129,7 @@ main {
   grid-template-columns: repeat(auto-fill, minmax(0, min(100%, calc(var(--card-width) * var(--display-scale, 1)))));
 }
 #galleryGrid:not(.is-dimension-grid) .gallery-group-items { display: grid; gap: var(--gallery-gap); }
+#galleryGrid:not(.is-dimension-grid) .gallery-group.is-single > .gallery-group-items { grid-template-columns: minmax(0, 1fr); }
 .card { min-width: 0; overflow: hidden; background: var(--white); border: 1px solid var(--line); border-radius: .52rem; }
 .card-picture { display: grid; place-items: center; width: 100%; padding: .6rem; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; aspect-ratio: 1.37; background: #eae9e1; overflow: hidden; }
 .card-picture > img { width: 100%; height: 100%; min-width: 0; min-height: 0; object-fit: contain; }
@@ -189,11 +190,17 @@ main {
   grid-column: 1 / -1; min-width: 0; padding: .65rem;
   background: var(--pale); border: 1px solid #a2b4a4; border-radius: .52rem;
 }
+.gallery-group[data-level="branch"], .gallery-group[data-level="detail"] { background: #f1f3eb; border-color: #c1cbbf; }
+.gallery-group.is-single { grid-column: auto; padding: .4rem; }
 .gallery-group-heading { display: flex; align-items: baseline; flex-wrap: wrap; gap: .25rem .72rem; margin-bottom: .6rem; }
+.gallery-group.is-single > .gallery-group-heading { gap: .12rem .45rem; margin-bottom: .34rem; }
 .gallery-group-heading h3 { font-size: .97rem; color: var(--green); overflow-wrap: anywhere; }
-.gallery-group-count { color: var(--muted); }
-.gallery-group-more { margin-top: .55rem; }
-#galleryGrid.is-dimension-grid > * + * { margin-top: var(--gallery-gap); }
+.gallery-group-context, .gallery-group-count { color: var(--muted); overflow-wrap: anywhere; }
+.gallery-accession-label {
+  display: block; padding: .2rem .45rem; color: var(--muted); font-size: .75rem; font-variant-numeric: tabular-nums;
+}
+.dimension-card > .gallery-accession-label { text-align: center; max-width: 8.75rem; padding: .16rem 0; }
+#galleryGrid.is-dimension-grid > * + *, #galleryGrid.is-dimension-grid .gallery-group-items > * + * { margin-top: var(--gallery-gap); }
 .load-more { margin: 1rem auto 0; display: block; min-width: 13rem; }
 .empty { border: 1px dashed #b9c4b9; border-radius: .5rem; padding: 1.75rem; color: var(--muted); line-height: 1.65; }
 .empty a { display: inline-block; margin-top: .4rem; }
