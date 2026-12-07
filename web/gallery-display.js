@@ -244,8 +244,33 @@ function renderGallerySettingsPreview(work, settings) {
   </article>`;
 }
 
+function syncGalleryPlacementPicker() {
+  for (const button of document.querySelectorAll("#galleryPlacementPicker [data-gallery-placement]")) {
+    button.setAttribute("aria-pressed", String(button.dataset.galleryPlacement === galleryDisplay.placement));
+  }
+}
+
+function bindGalleryPlacementPicker() {
+  const picker = document.createElement("div");
+  picker.id = "galleryPlacementPicker";
+  picker.className = "gallery-placement-picker";
+  picker.setAttribute("role", "group");
+  picker.setAttribute("aria-label", "作品情報の表示位置");
+  picker.innerHTML = '<button type="button" data-gallery-placement="separate" aria-pressed="false">画像の下</button>' +
+    '<button type="button" data-gallery-placement="overlay" aria-pressed="false">画像に重ねる</button>';
+  $("#galleryDimensions").before(picker);
+  picker.addEventListener("click", (event) => {
+    const button = event.target.closest("button[data-gallery-placement]");
+    if (button && button.dataset.galleryPlacement !== galleryDisplay.placement) {
+      applyGalleryDisplay({...galleryDisplay, placement: button.dataset.galleryPlacement});
+    }
+  });
+  syncGalleryPlacementPicker();
+}
+
 function applyGalleryDisplay(settings) {
   galleryDisplay = settings;
+  syncGalleryPlacementPicker();
   try {
     const json = JSON.stringify(settings);
     if (json === JSON.stringify(galleryDefaults)) localStorage.removeItem(galleryDisplayKey);
@@ -256,6 +281,7 @@ function applyGalleryDisplay(settings) {
 }
 
 function bindGalleryDisplaySettings() {
+  bindGalleryPlacementPicker();
   const dialog = $("#gallerySettingsDialog");
   const form = $("#galleryDisplayForm");
   const publish = $("#galleryPublishSettings");
