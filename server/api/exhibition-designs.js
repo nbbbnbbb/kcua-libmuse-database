@@ -2,6 +2,7 @@ import {createHash} from "node:crypto";
 import {neon} from "@neondatabase/serverless";
 const idRe=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const mm=(v,a,b)=>Number.isInteger(v)&&v>=a&&v<=b;
+const wallLayoutLimit = 1000000;
 const named=(v,max)=>typeof v==="string"&&v.trim().length>0&&v.trim().length<=max&&!v.includes("\0");
 function clean(p,id){
   if(!p||p.id!==id||!named(p.name,100)||!Array.isArray(p.walls)||!mm(p.walls.length,1,24))throw Error();
@@ -10,7 +11,10 @@ function clean(p,id){
   return {id,name:p.name.trim(),walls:p.walls.map((w)=>{
    if(!w||!named(w.name,60)||!mm(w.width,100,30000)||!mm(w.height,100,15000)||!Array.isArray(w.items))throw Error();
    const wid=safeId(w.id);count+=w.items.length;if(count>250)throw Error();
-   return {id:wid,name:w.name.trim(),width:w.width,height:w.height,items:w.items.map((i)=>{
+   const hasPosition = w.x !== undefined || w.y !== undefined;
+   if (hasPosition && (!mm(w.x, 0, wallLayoutLimit) || !mm(w.y, 0, wallLayoutLimit))) throw Error();
+   const position = hasPosition ? {x: w.x, y: w.y} : {};
+   return {id:wid,name:w.name.trim(),width:w.width,height:w.height,...position,items:w.items.map((i)=>{
      if(!i||typeof i.work!=="string"||!/^\d{1,20}$/.test(i.work)||!mm(i.w,1,w.width)||!mm(i.h,1,w.height)||
         !mm(i.x,0,w.width-i.w)||!mm(i.y,0,w.height-i.h))throw Error();
      return {id:safeId(i.id),work:i.work,w:i.w,h:i.h,x:i.x,y:i.y};
@@ -43,7 +47,7 @@ export default {async fetch(request){
     const sql=neon(process.env.DATABASE_URL);
     if(m==="GET"){
      const rows=await sql`SELECT document FROM public_exhibition_designs ORDER BY updated_at DESC LIMIT 50`;
-     return reply({designs:rows.map((r)=>r.document)});
+     return reply({designs:rows.map((r)=>r.document), wallCoordinates:true});
     }
     const rows=m==="DELETE"?await sql`DELETE FROM public_exhibition_designs WHERE id=${id} AND edit_key_hash=${hash} RETURNING id`:
      await sql`INSERT INTO public_exhibition_designs (id,document,edit_key_hash) VALUES (${id},${JSON.stringify(plan)}::jsonb,${hash})

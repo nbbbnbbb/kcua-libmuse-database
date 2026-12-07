@@ -145,9 +145,20 @@
             <div class="exhibition-toolbar">
               <button type="button" id="exhibitionAddWall">＋ 壁を追加</button>
               <label>全壁共通の表示倍率<input type="range" id="exhibitionZoom" min="40" max="250" step="10" value="100"></label>
-              <span class="hint">作品は矢印キーで 10 mm、Shift を押すと 100 mm 移動。Delete で壁から外します。</span>
+              <label class="checkbox"><input type="checkbox" id="exhibitionSnap" checked>壁の位置をスナップ</label>
             </div>
-            <div id="exhibitionWalls" class="exhibition-walls" aria-label="壁面一覧"></div>
+            <p class="hint" id="exhibitionMoveHint">壁の名前をドラッグして移動。スナップをオンにすると、近くの壁の端や 100 mm 単位の位置に揃います。</p>
+            <div class="wall-card-controls" role="group" aria-label="選択中の壁の設定">
+              <label>編集する壁<select id="exhibitionWallSelect"></select></label>
+              <label>壁名<input maxlength="60" data-wall-field="name"></label>
+              <label>幅（mm）<input type="number" min="100" max="30000" data-wall-field="width"></label>
+              <label>高さ（mm）<input type="number" min="100" max="15000" data-wall-field="height"></label>
+              <button type="button" data-wall-remove>壁を削除</button>
+            </div>
+            <div id="exhibitionWalls" class="exhibition-walls" aria-label="壁面一覧">
+              <div id="exhibitionWallLayout" class="wall-layout"></div>
+            </div>
+            <p class="hint">壁と作品は矢印キーで 10 mm、Shift を押すと 100 mm 移動。作品は Delete で壁から外します。</p>
           </div>
         </div>
       </section>
