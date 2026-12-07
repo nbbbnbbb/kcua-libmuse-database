@@ -77,7 +77,10 @@
           <label>制作年（終了）<input type="number" inputmode="numeric" id="yearTo" placeholder="例 1940"></label>
           <button type="button" id="resetFilters" class="quiet">条件をリセット</button>
         </div>
-        <div id="galleryDimensions"></div>
+        <div class="gallery-display-tools">
+          <div id="galleryDimensions"></div>
+          <label id="galleryActionsOption" class="checkbox"><input type="checkbox" id="galleryActionVisibility" checked>比較・候補・関係図ボタンを表示</label>
+        </div>
         <p id="galleryResult" class="result-line" aria-live="polite"></p>
         <div id="galleryGrid" class="gallery-grid"></div>
         <button type="button" id="loadMore" class="load-more" hidden>さらに表示</button>
@@ -115,6 +118,7 @@
   <div id="toast" class="toast" role="status" hidden></div>
   <dialog id="gallerySettingsDialog" class="gallery-settings-dialog" aria-labelledby="gallerySettingsTitle">
     <form id="galleryDisplayForm">
+      <input type="hidden" name="showActions">
       <div class="dialog-top"><h2 id="gallerySettingsTitle">一覧表示の設定</h2><button type="button" class="quiet" id="closeGallerySettings">キャンセル</button></div>
       <div class="gallery-settings-content">
         <details class="gallery-settings-preview" open>
