@@ -23,7 +23,7 @@ const categories = ["すべて", "絵手本", "模本", "卒業制作", "日本�
 const featured = ["137620165000", "201880001000", "114240001000", "116030001000",
   "201940001000", "114730001000", "116040001000", "201930001000"];
 const pageSize = 32;
-const filterFields = ["search", "sort", "scope", "yearFrom", "yearTo", "tagQuery"];
+const filterFields = ["search", "sort", "scope", "yearFrom", "yearTo", "tagQuery", "artistFilter"];
 const galleryRoutes = ["gallery", "shortlist", "quarantine"];
 const mainTags = ["動物", "人物", "風景", "植物", "仏教", "建築", "文様", "道具", "芸能", "京都",
   "写生", "模写", "図案", "墨画", "屏風"];
@@ -61,9 +61,46 @@ const routeURL = () => location.hash.slice(1).split("?")[0] || "gallery";
 
 const shareableViews = ["gallery", "timeline"];
 const publicTagLabels = new Map();
-const galleryLinkFields = {q: "search", collection: "scope", from: "yearFrom", to: "yearTo", sort: "sort"};
+const galleryLinkFields = {q: "search", artist: "artistFilter", collection: "scope", from: "yearFrom", to: "yearTo", sort: "sort"};
 const sharedYear = (value) => /^\d{1,4}$/.test(value || "") && Number(value) > 0 ? String(Number(value)) : "";
 const sharedText = (value) => Array.from((value || "").trim()).slice(0, 240).join("");
+
+const catalogArtistKey = (name) => normalized(name).trim().replace(/\s+/g, " ");
+
+function catalogMetadataLink(label, params, description) {
+  return `<a href="#gallery?${escape(params.toString())}" data-catalog-filter title="${escape(description)}">${escape(label)}</a>`;
+}
+
+function catalogArtistLink(work) {
+  const label = artistOf(work);
+  if (/^(?:(?:作者の?|作家の?|筆者の?)?[\s:：]*(?:不詳|不明|未詳|記載なし|無記名|unknown)|無款|匿名)$/i.test(catalogArtistKey(label))) {
+    return escape(label);
+  }
+  const artist = sharedText(label);
+  if (!artist || artist !== label.trim()) return escape(label);
+  return catalogMetadataLink(label, new URLSearchParams({artist}), "同じ作者の資料を探す");
+}
+
+function catalogDateLink(work) {
+  const label = dateOf(work);
+  const from = sharedYear(work.first_year), to = sharedYear(work.last_year);
+  if (!from || !to || Number(from) > Number(to) || /^(?:制作年)?(?:不詳|不明|未詳|記載なし)$/.test(label)) {
+    return escape(label);
+  }
+  return catalogMetadataLink(label, new URLSearchParams({from, to}), "この年代に重なる資料を探す");
+}
+
+function addCatalogArtistFilter() {
+  // Create before binding search events and restoring the URL.
+  const label = document.createElement("label");
+  label.textContent = "作者（完全一致）";
+  const field = document.createElement("input");
+  field.id = "artistFilter";
+  field.type = "search";
+  field.maxLength = 240;
+  label.append(field);
+  $("#scope").closest("label").after(label);
+}
 
 function shareTags(params) {
   const pairs = new Map();
@@ -90,7 +127,7 @@ function searchLink(route) {
   } else {
     for (const [key, id] of Object.entries(galleryLinkFields)) {
       const value = $(`#${id}`).value;
-      add(key, key === "q" ? sharedText(value) :
+      add(key, key === "q" || key === "artist" ? sharedText(value) :
         key === "from" || key === "to" ? sharedYear(value) :
         key === "sort" && value === "recommended" ? "" : value);
     }
@@ -140,12 +177,13 @@ function restoreSearchLink(route) {
   } else {
     const sort = params.get("sort");
     $("#search").value = sharedText(params.get("q"));
+    $("#artistFilter").value = sharedText(params.get("artist"));
     $("#scope").value = Object.hasOwn(scopes, params.get("collection")) ? params.get("collection") : "";
     $("#yearFrom").value = sharedYear(params.get("from"));
     $("#yearTo").value = sharedYear(params.get("to"));
     $("#sort").value = [...$("#sort").options].some((item) => item.value === sort) ? sort : "recommended";
     $("#imagesOnly").checked = params.get("images") === "1";
-    $("#extraFilters").hidden = !($("#scope").value || $("#yearFrom").value || $("#yearTo").value);
+    $("#extraFilters").hidden = !($("#scope").value || $("#artistFilter").value || $("#yearFrom").value || $("#yearTo").value);
     $("#moreFilters").setAttribute("aria-expanded", !$("#extraFilters").hidden);
     state.category = category;
     state.selectedTags = tags;
@@ -443,6 +481,7 @@ function loadQuarantine() {
 function filteredGallery() {
   const terms = normalized($("#search").value).trim().split(/\s+/).filter(Boolean);
   const scope = $("#scope").value;
+  const artist = catalogArtistKey($("#artistFilter").value);
   const from = $("#yearFrom").valueAsNumber;
   const to = $("#yearTo").valueAsNumber;
   const hasRange = Number.isFinite(from) || Number.isFinite(to);
@@ -451,6 +490,7 @@ function filteredGallery() {
   const filtered = gallerySet().filter((work) =>
     (state.category === "すべて" || work.groups.includes(state.category)) &&
     (!scope || work.scopes.includes(scope)) &&
+    (!artist || catalogArtistKey(work.artist) === artist) &&
     (!$("#imagesOnly").checked || hasImage(work)) &&
     (!hasRange || (work.first_year !== null &&
       (!Number.isFinite(from) || work.last_year >= from) &&
@@ -590,11 +630,11 @@ function openDetail(id) {
     </div>
     <div>
       <div class="card-meta">${tagsOf(work)}</div>
-      <h2 id="detailTitle">${escape(titleOf(work))}</h2><p>${escape(artistOf(work))}</p>
+      <h2 id="detailTitle">${escape(titleOf(work))}</h2><p>${catalogArtistLink(work)}</p>
       ${work.catalogTags.size ? `<div class="detail-tags"><p class="hint">目録タグ</p>
         <div class="tag-list" aria-label="目録タグ">${[...work.catalogTags.values()].map(browseTag).join("")}</div></div>` : ""}
       <dl>${fields.filter(([, value]) => display(value, "")).map(([label, value]) =>
-        `<dt>${label}</dt><dd>${escape(value)}</dd>`).join("")}</dl>
+        `<dt>${label}</dt><dd>${label === "制作年" ? catalogDateLink(work) : escape(value)}</dd>`).join("")}</dl>
       ${isolated ? '<p class="hint">隔離資料</p>' : ""}
       <div class="toolbar">
         ${isolated ? "" : `
@@ -834,7 +874,7 @@ function dimensionCard(work, key, highlighted, movable) {
     <div class="dimension-caption">
       ${gallery ? (overlay ? "" : `${info}${imageLabel ? `<p class="hint">${escape(imageLabel)}</p>` : ""}`) :
       `<h3 class="card-title">${detailButton(work)}</h3>
-      <p class="hint">${escape(artistOf(work))} · ${escape(dateOf(work))}</p>
+      <p class="hint">${catalogArtistLink(work)} · ${catalogDateLink(work)}</p>
       <p class="hint"${reason ? ` title="${escape(reason)}"` : ""}>${reason ? "寸法要確認" : `縦 ${work.height} × 横 ${work.width} cm`}${imageLabel ? ` · ${escape(imageLabel)}` : ""}</p>`}
       ${toolbar ? `<div class="dimension-actions">${toolbar}</div>` : ""}
     </div>
@@ -1041,7 +1081,7 @@ function comparisonItem(work, index, total) {
   return `<article class="compare-item" style="--item-width:calc(${work.width} * var(--dimension-unit))">
     ${box}<div class="compare-caption">
       <h3 class="card-title">${detailButton(work)}</h3>
-      <p class="hint">${escape(artistOf(work))}</p>
+      <p class="hint">${catalogArtistLink(work)}</p>
       <p class="hint">縦 ${work.height} × 横 ${work.width} cm</p>
       ${compareControls(work, index, total)}
     </div></article>`;
@@ -1271,7 +1311,7 @@ function renderRelations() {
 
 function renderRoute() {
   const next = routeURL();
-  const route = [...galleryRoutes, "compare", "timeline", "relations", "lists"].includes(next) ? next : "gallery";
+  const route = [...galleryRoutes, "compare", "timeline", "relations", "lists", "exhibition"].includes(next) ? next : "gallery";
   const previousRoute = state.route;
   if (route !== previousRoute) {
     if (state.route === "relations") {
@@ -1322,6 +1362,7 @@ function renderRoute() {
   if (panel === "timeline") renderTimeline();
   if (shareableViews.includes(route) && !location.hash.includes("?")) syncSearchLink(true);
   if (panel === "relations") renderRelations();
+  if (panel === "exhibition") renderExhibition();
   if (panel === "lists") {
     renderLists();
     if (previousRoute !== route && (catalogAPI || previousRoute)) refreshLists();
@@ -1336,7 +1377,7 @@ function applyFilters(replace = false) {
 }
 
 function clearGalleryFilters() {
-  for (const id of ["search", "scope", "yearFrom", "yearTo", "tagQuery"]) $(`#${id}`).value = "";
+  for (const id of ["search", "scope", "yearFrom", "yearTo", "tagQuery", "artistFilter"]) $(`#${id}`).value = "";
   $("#imagesOnly").checked = false;
   $("#sort").value = "recommended";
   state.category = "すべて";
@@ -1344,6 +1385,11 @@ function clearGalleryFilters() {
 }
 
 function handleClick(event) {
+  if (event.target.closest("a[data-catalog-filter]") && !event.defaultPrevented && event.button === 0 &&
+      !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+    if ($("#detailDialog").open) $("#detailDialog").close();
+    return; // Let the real link navigate, preserving browser URL/history and new-tab behavior.
+  }
   const button = event.target.closest("button");
   if (!button || button.disabled) return;
   const action = button.dataset;
@@ -1564,8 +1610,11 @@ function handleSubmit(event) {
 }
 
 function bindEvents() {
+  addCatalogArtistFilter();
   bindGalleryDisplaySettings();
+  bindCloudGalleryDefaults();
   bindLists();
+  bindExhibition();
   addSearchLinkButton($("#moreFilters"), "gallery");
   addSearchLinkButton($("#chronoTagFiltersToggle"), "timeline");
   for (const prefix of ["", "chrono"]) {
@@ -1587,7 +1636,7 @@ function bindEvents() {
   document.addEventListener("submit", handleSubmit);
   document.addEventListener("input", (event) => {
     const input = event.target;
-    if (input.id === "search") applyFilters(true);
+    if (input.id === "search" || input.id === "artistFilter") applyFilters(true);
     if (input.id.endsWith("DisplaySize")) updateDisplaySize(input);
     if (input.id.endsWith("DimensionScale")) updateDimensionScale(input);
     if (input.id === "compareScale") {
@@ -1653,7 +1702,7 @@ async function initialize() {
     exportLink.title = "このブラウザーの検討記録をJSONで書き出す";
     exportLink.addEventListener("click", exportBrowserReview);
   }
-  const [catalog, review] = await Promise.all([loadCatalog("catalog"), request("/api/review"), restoreGalleryDisplay()]);
+  const [catalog, review] = await Promise.all([loadCatalog("catalog"), request("/api/review"), restorePublicGalleryDisplay()]);
   state.works = prepareWorks(catalog.works);
   state.byId = new Map(state.works.map((work) => [work.id, work]));
   for (const work of state.works) {

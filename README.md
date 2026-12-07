@@ -113,3 +113,13 @@ Vercelにリンクした `server` フォルダーで初回に `npm ci` を実行
     npx vercel env run -e production -- node init-shared-lists.js
 
 APIを変更した場合は同じフォルダーから `npx vercel deploy --prod` を実行します。共有リストの書き込みを受け付ける画面のオリジンは既定で `https://nbbbnbbb.github.io` です。別のオリジンで公開する場合は、Vercel の環境変数 `SHARED_LIST_ORIGIN` に設定します。GitHub Pages の Actions 変数 `CATALOG_API_URL` には Vercel の公開 HTTPS URL を `/api/catalog` まで指定します。画面の変更は `main` にマージすると Pages に反映されます。
+
+## 展示設計
+
+「展示設計」で幅・高さ（mm）を指定した複数の壁を、共通の縮尺で表示できます。「検討候補」またはリストから作品をドラッグして配置します。タッチでは作品を選んで壁面をタップします。法量の縦横が確認できない資料は配置できません。名前を付けて保存した下書きはそのブラウザーにだけ残ります。関係者には JSON を書き出して直接渡せます。
+
+公開案の機能を有効にするには、既存 Neon の接続設定を利用して server 内の `node init-exhibition-designs.js` を実行し、Vercel の server を再デプロイします。API が利用可能な場合だけ「全利用者に公開」が表示されます。公開するのは案の名前・壁の寸法・作品番号・配置です。下書きを保存しただけでは公開されません。
+
+## 一覧表示の共通既定値を管理する
+
+共有既定値を有効にするには、server 内の `node init-gallery-defaults.js` を既存 Neon の接続設定で一度実行し、Vercel の Production に `GALLERY_DEFAULTS_ADMIN_TOKEN` を設定して server を再デプロイします。管理用の値は機密として扱い、リポジトリや画面設定に保存しないでください。公開版の「一覧表示の設定」で管理者の確認をした後は、共通既定値を直接保存できます。個人設定は優先されます。API が利用できない場合は配布 JSON と従来の編集手順を使用します。

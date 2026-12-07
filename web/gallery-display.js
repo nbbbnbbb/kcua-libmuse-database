@@ -2,9 +2,9 @@
 
 const galleryFields = {
   groups: {label: "分類", size: 12, color: "#344c3f", content: (work) => tagsOf(work)},
-  date: {label: "制作年", size: 12, content: (work) => escape(dateOf(work))},
+  date: {label: "制作年", size: 12, content: (work) => catalogDateLink(work)},
   title: {label: "作品名", size: 17, color: "#242c25", content: (work, preview) => preview ? escape(titleOf(work)) : detailButton(work)},
-  artist: {label: "作者", size: 14, content: (work) => escape(artistOf(work))},
+  artist: {label: "作者", size: 14, content: (work) => catalogArtistLink(work)},
   catalogTags: {label: "主要な目録タグ", size: 12, color: "#344c3f",
     content: (work, preview) => mainTags.filter((tag) => work.catalogTags.has(tag))
       .map((tag) => preview ? `<span class="tag">${escape(tag)}</span>` : browseTag(tag)).join("")},
