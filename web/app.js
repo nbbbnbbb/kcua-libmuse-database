@@ -34,7 +34,7 @@ const state = {
   route: "", works: [], byId: new Map(), notes: {}, compare: [], relations: [],
   category: "すべて", shown: pageSize, detailId: "", scale: null, viewerScale: 1, viewerWork: null,
   focus: "", relationDraft: {}, showMargins: false, queue: Promise.resolve(),
-  galleryView: "gallery", gallerySettings: {},
+  galleryView: "gallery", gallerySettings: {}, galleryFolder: null,
   selectedTags: new Map(), tagOptions: new Map(), tagSearch: null,
   quarantine: null, quarantineById: new Map(), quarantineCount: 0, quarantinePending: null, quarantineError: "",
 };
@@ -206,24 +206,23 @@ function imageStatus(work) {
 const hasImage = (work) => Boolean(work.image);
 
 function card(work, index) {
+  if (work.items) return galleryFolderCard(work);
   const note = noteOf(work.id);
   const isSelected = selected(work.id);
   const isolated = state.route === "quarantine";
-  const cardTags = mainTags.filter((tag) => work.catalogTags.has(tag));
+  const overlay = galleryDisplay.placement === "overlay" && hasImage(work);
+  const info = galleryInfo(work, overlay);
+  const picture = `<button class="card-picture" data-detail="${work.id}" aria-label="${escape(titleOf(work))}の資料詳細">${imageMarkup(work, index < 8)}</button>`;
   return `<article class="card" data-card="${work.id}">
-    <button class="card-picture" data-detail="${work.id}" aria-label="${escape(titleOf(work))}の資料詳細">${imageMarkup(work, index < 8)}</button>
-    <div class="card-body">
-      <div class="card-meta">${tagsOf(work)}<span>${escape(dateOf(work))}</span></div>
-      <h3 class="card-title">${detailButton(work)}</h3>
-      <p class="card-artist">${escape(artistOf(work))}</p>
-      ${cardTags.length ? `<div class="tag-list">${cardTags.map(browseTag).join("")}</div>` : ""}
-      ${note.tags.length ? `<p class="card-meta">${escape(note.tags.join("・"))}</p>` : ""}
+    ${galleryMedia(picture, info, overlay)}
+    ${(!overlay && info) || !isolated ? `<div class="card-body">
+      ${overlay ? "" : info}
       ${isolated ? "" : `<div class="card-controls">
         <button type="button" data-shortlist="${work.id}" aria-pressed="${note.shortlisted}">${note.shortlisted ? "候補に保存済み" : "候補に追加"}</button>
         <button type="button" data-compare="${work.id}" aria-pressed="${isSelected}">${isSelected ? "比較に追加済み" : "比較に追加"}</button>
         <button type="button" data-graph-focus="${work.id}" data-graph-editor>関係図で見る</button>
       </div>`}
-    </div>
+    </div>` : ""}
   </article>`;
 }
 
@@ -368,16 +367,7 @@ function renderGallery() {
     const quantity = category === "すべて" ? list.length : list.filter((work) => work.groups.includes(category)).length;
     return `<button type="button" data-category="${category}" aria-pressed="${state.category === category}">${category}<small>${number.format(quantity)}</small></button>`;
   }).join("");
-  $("#galleryResult").textContent = `${number.format(filtered.length)} 件${filtered.length > state.shown ? `（${state.shown} 件を表示）` : ""}`;
-  const grid = $("#galleryGrid");
-  grid.style.setProperty("--display-scale", displaySize() / 100);
-  grid.style.setProperty("--dimension-unit", `${dimensions.scale}px`);
-  const compare = !isolated && dimensions.enabled && filtered.length > 0;
-  grid.classList.toggle("is-dimension-grid", compare);
-  if (compare) renderDimensionBoard(grid, filtered.slice(0, state.shown), `gallery:${state.route}`);
-  else grid.innerHTML = filtered.length ? filtered.slice(0, state.shown).map(card).join("") :
-    `<div class="empty">${candidateView && !list.length ? '候補は収蔵品一覧の「候補に追加」から保存できます。<br><a href="#gallery">収蔵品一覧</a>' : "条件に合う資料がありません。"}</div>`;
-  $("#loadMore").hidden = filtered.length <= state.shown;
+  const visible = renderGalleryResults(filtered);
   if (isolated && state.quarantine === null) {
     $("#galleryResult").textContent = "";
     $("#galleryGrid").innerHTML = state.quarantineError
@@ -385,6 +375,45 @@ function renderGallery() {
         <button type="button" id="retryQuarantine">再読み込み</button></div>`
       : '<div class="empty">隔離資料を読み込んでいます。</div>';
   }
+  return visible;
+}
+
+function renderGalleryResults(filtered, appendFrom = 0) {
+  let folderWorks;
+  if (state.galleryFolder) {
+    folderWorks = filtered.filter((work) => accessionOf(work) === state.galleryFolder.id);
+    if (!folderWorks.length) state.galleryFolder = null;
+  }
+  const folder = state.galleryFolder;
+  $("#galleryFolder").hidden = !folder;
+  if (folder) $("#galleryFolderTitle").textContent = `資料番号 ${folder.id}`;
+  const entries = folder ? folderWorks : galleryEntries(filtered);
+  const shown = folder ? folder.shown : state.shown;
+  const visible = entries.slice(0, shown);
+  const count = folder ? folderWorks.length : filtered.length;
+  const grouped = entries.length !== count;
+  $("#galleryResult").textContent = `${number.format(count)} 件${grouped ? ` / 一覧 ${number.format(entries.length)} 項目` : ""}${
+    entries.length > shown ? `（${number.format(shown)} ${grouped ? "項目" : "件"}を表示）` : ""}`;
+  const grid = $("#galleryGrid");
+  grid.style.setProperty("--display-scale", displaySize() / 100);
+  grid.style.setProperty("--dimension-unit", `${dimensions.scale}px`);
+  const compare = state.route !== "quarantine" && dimensions.enabled && visible.length > 0;
+  grid.classList.toggle("is-dimension-grid", compare);
+  const layoutKey = folder ? `:folder:${folder.id}` : galleryDisplay.groupAccessions ? ":folders" : "";
+  if (compare) renderDimensionBoard(grid, visible, `gallery:${state.route}${layoutKey}`);
+  else if (appendFrom) grid.insertAdjacentHTML("beforeend", visible.slice(appendFrom).map((work) => card(work, appendFrom)).join(""));
+  else grid.innerHTML = visible.length ? visible.map(card).join("") :
+    `<div class="empty">${state.route === "shortlist" && !gallerySet().length ? '候補は収蔵品一覧の「候補に追加」から保存できます。<br><a href="#gallery">収蔵品一覧</a>' : "条件に合う資料がありません。"}</div>`;
+  $("#loadMore").hidden = entries.length <= shown;
+  return visible;
+}
+
+function focusGalleryEntry(entry, options) {
+  if (!entry) return;
+  const id = CSS.escape(entry.id);
+  const selector = entry.items ? `[data-gallery-folder="${id}"]` :
+    `[data-card="${id}"] .card-picture, [data-dimension-card="${id}"] button`;
+  $("#galleryGrid").querySelector(selector)?.focus(options);
 }
 
 function refreshWorkButtons(id) {
@@ -660,26 +689,36 @@ function measuredBoxStyle(work) {
   return `width:calc(${work.width} * var(--dimension-unit));height:calc(${work.height} * var(--dimension-unit))`;
 }
 
+function dimensionHandle(title) {
+  return `<button type="button" class="dimension-handle" aria-label="${escape(`${title}の配置`)}"
+    title="ドラッグまたは矢印キーで配置を変更">↕ 移動</button>`;
+}
+
 function dimensionCard(work, key, highlighted, movable) {
+  if (work.items) return galleryFolderCard(work, true, movable);
   const reason = comparisonReason(work);
   const size = reason ? "" : `style="${measuredBoxStyle(work)}"`;
   const picture = imageMarkup(work, false, state.showMargins);
   const label = escape(`${titleOf(work)}のフルサイズ画像`);
-  const positionName = escape(`${titleOf(work)}の配置`);
+  const gallery = key.startsWith("gallery:");
+  const overlay = gallery && galleryDisplay.placement === "overlay" && hasImage(work);
+  const info = gallery ? galleryInfo(work, overlay, true) : "";
+  const media = work.image ? `<button type="button" class="measure-box" data-viewer="${work.id}" aria-label="${label}" ${size}>${picture}</button>` :
+    `<div class="measure-box" ${size} aria-label="${escape(imageStatus(work))}"></div>`;
   return `<article class="dimension-card${highlighted === work.id ? " is-highlight" : ""}" data-dimension-card="${work.id}">
-    ${work.image ? `<button type="button" class="measure-box" data-viewer="${work.id}" aria-label="${label}" ${size}>${picture}</button>` :
-      `<div class="measure-box" ${size} aria-label="${escape(imageStatus(work))}"></div>`}
+    ${galleryMedia(media, info, overlay)}
     <div class="dimension-caption">
-      <h3 class="card-title">${detailButton(work)}</h3>
+      ${gallery ? `${overlay ? "" : info}${work.image ? "" : `<p class="hint">${escape(imageStatus(work))}</p>`}` :
+      `<h3 class="card-title">${detailButton(work)}</h3>
       <p class="hint">${escape(artistOf(work))} · ${escape(dateOf(work))}</p>
-      <p class="hint"${reason ? ` title="${escape(reason)}"` : ""}>${reason ? "寸法要確認" : `縦 ${work.height} × 横 ${work.width} cm`}${work.image ? "" : ` · ${escape(imageStatus(work))}`}</p>
+      <p class="hint"${reason ? ` title="${escape(reason)}"` : ""}>${reason ? "寸法要確認" : `縦 ${work.height} × 横 ${work.width} cm`}${work.image ? "" : ` · ${escape(imageStatus(work))}`}</p>`}
       <div class="dimension-actions">
-        ${movable ? `<button type="button" class="dimension-handle" aria-label="${positionName}"
-          title="ドラッグまたは矢印キーで配置を変更">↕ 移動</button>` : ""}
+        ${movable ? dimensionHandle(titleOf(work)) : ""}
+        ${gallery && !galleryDisplay.fields.title.enabled ? `<button type="button" data-detail="${work.id}">資料詳細</button>` : ""}
         ${key === "compare" ? `<button type="button" data-remove="${work.id}">外す</button>` : `
         <button type="button" data-compare="${work.id}" aria-pressed="${selected(work.id)}">${selected(work.id) ? "比較に追加済み" : "比較に追加"}</button>
         <button type="button" data-shortlist="${work.id}" aria-pressed="${noteOf(work.id).shortlisted}">${noteOf(work.id).shortlisted ? "候補に保存済み" : "候補に追加"}</button>
-        ${key.startsWith("gallery:") ? `<button type="button" data-graph-focus="${work.id}" data-graph-editor>関係図で見る</button>` : ""}`}
+        ${gallery ? `<button type="button" data-graph-focus="${work.id}" data-graph-editor>関係図で見る</button>` : ""}`}
       </div>
     </div>
   </article>`;
@@ -752,7 +791,14 @@ function renderDimensionBoard(host, works, key, layout = dimensions.layout, high
   function arrange() {
     lastWidth = board.clientWidth || lastWidth;
     if (!lastWidth) return;
-    const sizes = cards.map((card) => ({card, id: card.dataset.dimensionCard, width: card.offsetWidth, height: card.offsetHeight}));
+    const sizes = cards.map((card) => {
+      const media = card.querySelector(".gallery-media");
+      if (media) {
+        const image = media.firstElementChild;
+        media.classList.toggle("overlay-below", image.offsetWidth < 100 || image.offsetHeight < 64);
+      }
+      return {card, id: card.dataset.dimensionCard, width: card.offsetWidth, height: card.offsetHeight};
+    });
     positions = packDimensionCards(sizes, lastWidth, gap);
     let width = lastWidth;
     let height = 0;
@@ -1116,6 +1162,7 @@ function renderRoute() {
   const next = routeURL();
   const route = [...galleryRoutes, "compare", "timeline", "relations"].includes(next) ? next : "gallery";
   if (route !== state.route) {
+    state.galleryFolder = null;
     if (state.route === "relations") {
       gatherRelationDraft();
       networkView?.destroy();
@@ -1164,6 +1211,7 @@ function renderRoute() {
 }
 
 function applyFilters() {
+  state.galleryFolder = null;
   state.shown = pageSize;
   resetDimensionOrder(`gallery:${state.route}`);
   renderGallery();
@@ -1181,6 +1229,18 @@ function handleClick(event) {
   const button = event.target.closest("button");
   if (!button || button.disabled) return;
   const action = button.dataset;
+  if (action.galleryFolder) {
+    state.galleryFolder = {id: action.galleryFolder, shown: pageSize, scroll: window.scrollY};
+    renderGallery();
+    $("#galleryFolderTitle").focus();
+  }
+  if (button.id === "closeGalleryFolder" && state.galleryFolder) {
+    const {id, scroll} = state.galleryFolder;
+    state.galleryFolder = null;
+    const entries = renderGallery();
+    focusGalleryEntry(entries.find((entry) => entry.id === id), {preventScroll: true});
+    window.scrollTo(0, scroll);
+  }
   if (action.detail) openDetail(action.detail);
   if (action.viewer) openViewer(action.viewer);
   if (action.browseTag) {
@@ -1271,18 +1331,10 @@ function handleClick(event) {
     toast("関係を削除しました。");
   });
   if (button.id === "loadMore") {
-    const start = state.shown;
-    state.shown += pageSize;
-    const filtered = filteredGallery();
-    if (!filtered[start]) return;
-    if ($("#galleryGrid").classList.contains("is-dimension-grid")) {
-      renderDimensionBoard($("#galleryGrid"), filtered.slice(0, state.shown), `gallery:${state.route}`);
-    } else {
-      $("#galleryGrid").insertAdjacentHTML("beforeend", filtered.slice(start, state.shown).map((work) => card(work, 8)).join(""));
-    }
-    $("#galleryResult").textContent = `${number.format(filtered.length)} 件${filtered.length > state.shown ? `（${state.shown} 件を表示）` : ""}`;
-    $("#loadMore").hidden = filtered.length <= state.shown;
-    $(`[data-card="${filtered[start].id}"] .card-picture, [data-dimension-card="${filtered[start].id}"] [data-detail]`)?.focus();
+    const page = state.galleryFolder || state;
+    const start = page.shown;
+    page.shown += pageSize;
+    focusGalleryEntry(renderGalleryResults(filteredGallery(), start)[start]);
   }
   if (button.id === "autoScale") {
     state.scale = null;
@@ -1393,6 +1445,7 @@ function handleSubmit(event) {
 }
 
 function bindEvents() {
+  bindGalleryDisplaySettings();
   for (const prefix of ["", "chrono"]) {
     const fields = $("#tagFilterFields").content.cloneNode(true);
     for (const field of fields.querySelectorAll("[id]")) field.id = tagFilterId(prefix, field.id);
@@ -1487,6 +1540,7 @@ async function initialize() {
   restoreNetwork();
   restoreTimeline();
   restoreDimensions();
+  restoreGalleryDisplay();
   selectScopes(false);
   $("#heroImages").innerHTML = featured.slice(0, 3).map((id) => state.byId.get(id))
     .filter((work) => work?.image).map((work) => `<button class="hero-image" data-detail="${work.id}"
