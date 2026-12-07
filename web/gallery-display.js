@@ -29,6 +29,7 @@ const galleryDisplayKey = "kcua-gallery-display";
 const galleryFieldKeys = Object.keys(galleryFields);
 const galleryFontRange = {min: 8, max: 48};
 const accessionLengths = {parent: 5, branch: 8, detail: 12};
+const collapsedGalleryGroups = new Set();
 let galleryDefaults = galleryDisplaySettings();
 let galleryDisplay = galleryDefaults;
 
@@ -371,19 +372,35 @@ function galleryEntries(works) {
   return galleryDisplay.groupAccessions ? groupAccessions(works, galleryDisplay.accessionGrouping) : works;
 }
 
+function rememberGalleryGroupToggles(grid) {
+  for (const group of grid.querySelectorAll("details[data-gallery-group-key]")) {
+    const key = group.dataset.galleryGroupKey;
+    if (group.open) collapsedGalleryGroups.delete(key);
+    else collapsedGalleryGroups.add(key);
+  }
+}
+
 function galleryGroupMarkup(group, cards = "") {
   const {id, level, count} = group;
   const title = level === "parent" ? `親番 ${id}` : level === "branch"
     ? `枝番 ${id.slice(accessionLengths.parent)}` : `細分類 ${id.slice(accessionLengths.branch)}`;
   const context = level !== "parent" ? id : count === 1 ? `枝番 ${accessionParts(group.items[0].id).branch}` : "";
-  return `<section class="gallery-group${count === 1 ? " is-single" : ""}" data-gallery-group="${id}" data-level="${level}" aria-labelledby="galleryGroup-${id}">
-    <header class="gallery-group-heading">
-      <h3 id="galleryGroup-${id}" tabindex="-1">${title}</h3>
+  const collapsible = level !== "detail";
+  const tag = collapsible ? "details" : "section";
+  const heading = collapsible ? "summary" : "header";
+  const key = `${state.route}:${level}:${id}`;
+  const attrs = collapsible ? ` data-gallery-group-key="${key}"${collapsedGalleryGroups.has(key) ? "" : " open"}`
+    : ` aria-labelledby="galleryGroup-${id}"`;
+  const label = collapsible ? `<span class="gallery-group-title">${title}</span>`
+    : `<h3 class="gallery-group-title" id="galleryGroup-${id}" tabindex="-1">${title}</h3>`;
+  return `<${tag} class="gallery-group${count === 1 ? " is-single" : ""}" data-gallery-group="${id}" data-level="${level}"${attrs}>
+    <${heading} class="gallery-group-heading">
+      ${label}
       ${context ? `<small class="gallery-group-context">${context}</small>` : ""}
       <small class="gallery-group-count">${number.format(count)}件</small>
-    </header>
+    </${heading}>
     <div class="gallery-group-items">${cards}</div>
-  </section>`;
+  </${tag}>`;
 }
 
 function galleryCardMarkup(entry, index, level) {
