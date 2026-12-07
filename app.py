@@ -30,6 +30,7 @@ STATIC = {
     "/": ROOT / "web" / "index.html",
     "/style.css": ROOT / "web" / "style.css",
     "/app.js": ROOT / "web" / "app.js",
+    "/gallery-display.js": ROOT / "web" / "gallery-display.js",
     "/network.js": ROOT / "web" / "network.js",
     "/chronology.js": ROOT / "web" / "chronology.js",
     "/timeline.js": ROOT / "web" / "timeline.js",

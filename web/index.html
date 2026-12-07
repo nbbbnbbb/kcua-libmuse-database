@@ -11,6 +11,7 @@
   <script src="./chronology.js" defer></script>
   <script src="./timeline.js" defer></script>
   <script src="./network.js" defer></script>
+  <script src="./gallery-display.js" defer></script>
   <script src="./app.js" defer></script>
 </head>
 <body>
@@ -66,6 +67,7 @@
           </label>
           <button type="button" id="tagFiltersToggle" class="quiet" aria-expanded="false" aria-controls="tagFilters">タグで絞り込む</button>
           <button type="button" id="moreFilters" class="quiet" aria-expanded="false" aria-controls="extraFilters">詳細条件</button>
+          <button type="button" id="openGallerySettings" class="quiet" aria-haspopup="dialog">一覧表示の設定</button>
         </div>
         <div id="selectedTags" class="tag-list selected-tags" aria-label="選択中のタグ" hidden></div>
         <div id="tagFilters" class="tag-filters" hidden></div>
@@ -76,6 +78,10 @@
           <button type="button" id="resetFilters" class="quiet">条件をリセット</button>
         </div>
         <div id="galleryDimensions"></div>
+        <div id="galleryFolder" class="gallery-folder-bar" hidden>
+          <button type="button" id="closeGalleryFolder" class="quiet">← 一覧に戻る</button>
+          <h3 id="galleryFolderTitle" tabindex="-1"></h3>
+        </div>
         <p id="galleryResult" class="result-line" aria-live="polite"></p>
         <div id="galleryGrid" class="gallery-grid"></div>
         <button type="button" id="loadMore" class="load-more" hidden>さらに表示</button>
@@ -111,6 +117,24 @@
     <div id="tagOptions" class="tag-list tag-options" aria-label="絞り込みに使えるタグ"></div>
   </template>
   <div id="toast" class="toast" role="status" hidden></div>
+  <dialog id="gallerySettingsDialog" class="gallery-settings-dialog" aria-labelledby="gallerySettingsTitle">
+    <form id="galleryDisplayForm">
+      <div class="dialog-top"><h2 id="gallerySettingsTitle">一覧表示の設定</h2><button type="button" class="quiet" id="closeGallerySettings">キャンセル</button></div>
+      <div class="gallery-settings-content">
+        <label class="form-stack">情報の表示位置<select name="placement">
+          <option value="separate">画像の下に別枠表示</option>
+          <option value="overlay">画像上にオーバーレイ</option>
+        </select></label>
+        <label class="checkbox"><input type="checkbox" name="groupAccessions">同じ資料番号の資料をフォルダにまとめる</label>
+        <p class="hint">末尾3桁の枝番を除いた資料番号でまとめます。</p>
+        <fieldset><legend>表示項目</legend><div id="galleryFieldSettings"></div></fieldset>
+      </div>
+      <div class="gallery-settings-actions">
+        <button type="button" class="quiet" id="resetGallerySettings">初期設定に戻す</button>
+        <button type="submit" class="primary">保存</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="detailDialog" class="detail-dialog" aria-labelledby="detailTitle">
     <div class="dialog-top"><span>資料詳細</span><button type="button" class="quiet" id="closeDetail" aria-label="資料詳細を閉じる">閉じる</button></div>
     <div id="detailContent"></div>
