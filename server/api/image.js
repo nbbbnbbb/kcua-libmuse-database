@@ -31,6 +31,7 @@ export default {
         ORDER BY (image.revision = manifest.revision) DESC LIMIT 1`;
       if (!image) return error(404, "画像が見つかりません。");
       const headers = {
+        "Access-Control-Allow-Origin": "*",
         "Cache-Control": "public, max-age=86400, s-maxage=604800",
         "Content-Type": contentTypes[extension],
         "Content-Length": String(image.byte_length),
