@@ -487,6 +487,10 @@ body:has(dialog[open]) { overflow: hidden; }
 .gallery-settings-content { display: grid; gap: .8rem; padding: .9rem; }
 .gallery-settings-content > .form-stack { width: fit-content; max-width: 100%; }
 .gallery-settings-content > .hint { margin-top: -.55rem; }
+.gallery-publish-settings { padding: .55rem .65rem; border: 1px solid var(--line); border-radius: .35rem; }
+.gallery-publish-settings summary { cursor: pointer; font-size: .9rem; color: var(--green); }
+.gallery-publish-settings .hint, .gallery-publish-settings .toolbar, .gallery-publish-settings label { margin-top: .4rem; }
+.gallery-publish-settings [role="status"]:empty { display: none; }
 .gallery-settings-content > fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .gallery-settings-content > fieldset > legend { padding: 0 0 .36rem; font-weight: 700; }
 #galleryFieldSettings { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: .62rem; }

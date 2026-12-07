@@ -26,29 +26,39 @@ const galleryFields = {
 
 const galleryDisplayKey = "kcua-gallery-display";
 const galleryFontRange = {min: 8, max: 48};
-let galleryDisplay = galleryDisplaySettings();
+let galleryDefaults = galleryDisplaySettings();
+let galleryDisplay = galleryDefaults;
 
-function galleryDisplaySettings(saved) {
+function galleryDisplaySettings(saved, defaults) {
   const validColor = (value) => typeof value === "string" && /^#[\da-f]{6}$/i.test(value);
+  const boolean = (value, fallback) => typeof value === "boolean" ? value : fallback;
   return {
-    placement: saved?.placement === "overlay" ? "overlay" : "separate",
-    groupAccessions: saved?.groupAccessions !== false,
+    placement: ["overlay", "separate"].includes(saved?.placement) ? saved.placement : (defaults?.placement ?? "separate"),
+    groupAccessions: boolean(saved?.groupAccessions, defaults?.groupAccessions ?? true),
     fields: Object.fromEntries(Object.entries(galleryFields).map(([key, definition]) => {
       const field = saved?.fields?.[key];
+      const fallback = defaults?.fields[key];
       const size = field?.size;
       return [key, {
-        enabled: typeof field?.enabled === "boolean" ? field.enabled : Boolean(definition.content),
-        size: Number.isInteger(size) && size >= galleryFontRange.min && size <= galleryFontRange.max ? size : definition.size ?? 12,
-        color: validColor(field?.color) ? field.color : definition.color ?? "#566259",
-        background: validColor(field?.background) ? field.background : "#fffefa",
-        useBackground: field?.useBackground === true,
+        enabled: boolean(field?.enabled, fallback?.enabled ?? Boolean(definition.content)),
+        size: Number.isInteger(size) && size >= galleryFontRange.min && size <= galleryFontRange.max ? size : fallback?.size ?? definition.size ?? 12,
+        color: validColor(field?.color) ? field.color.toLowerCase() : fallback?.color ?? definition.color ?? "#566259",
+        background: validColor(field?.background) ? field.background.toLowerCase() : fallback?.background ?? "#fffefa",
+        useBackground: boolean(field?.useBackground, fallback?.useBackground ?? false),
       }];
     })),
   };
 }
 
-function restoreGalleryDisplay() {
-  try { galleryDisplay = galleryDisplaySettings(JSON.parse(localStorage.getItem(galleryDisplayKey))); }
+async function restoreGalleryDisplay() {
+  if (catalogAPI) {
+    try {
+      const response = await fetch("./gallery-defaults.json", {cache: "no-cache"});
+      if (response.ok) galleryDefaults = galleryDisplaySettings(await response.json());
+    } catch { /* Keep the built-in defaults if the public file cannot be loaded. */ }
+  }
+  galleryDisplay = galleryDefaults;
+  try { galleryDisplay = galleryDisplaySettings(JSON.parse(localStorage.getItem(galleryDisplayKey)), galleryDefaults); }
   catch { /* Keep defaults if browser storage is unavailable or invalid. */ }
 }
 
@@ -69,31 +79,66 @@ function fillGalleryDisplayForm(settings) {
   }).join("");
 }
 
+function readGalleryDisplayForm(form) {
+  const data = new FormData(form);
+  return galleryDisplaySettings({
+    placement: data.get("placement"), groupAccessions: data.has("groupAccessions"),
+    fields: Object.fromEntries(Object.keys(galleryFields).map((key) => [key, {
+      enabled: data.has(`${key}-enabled`), size: Number(data.get(`${key}-size`)),
+      color: data.get(`${key}-color`), background: data.get(`${key}-background`),
+      useBackground: data.has(`${key}-useBackground`),
+    }])),
+  });
+}
+
 function bindGalleryDisplaySettings() {
   const dialog = $("#gallerySettingsDialog");
+  const form = $("#galleryDisplayForm");
+  const publish = $("#galleryPublishSettings");
+  const publishStatus = $("#galleryPublishStatus");
+  const publishText = $("#galleryPublishText");
+  const reset = $("#resetGallerySettings");
+  if (catalogAPI) {
+    publish.hidden = false;
+    reset.textContent = "公開版の既定値に戻す";
+  }
   $("#openGallerySettings").addEventListener("click", () => {
     fillGalleryDisplayForm(galleryDisplay);
+    publish.open = false;
+    publishStatus.textContent = "";
+    publishText.hidden = true;
     dialog.showModal();
   });
   $("#closeGallerySettings").addEventListener("click", () => dialog.close());
-  $("#resetGallerySettings").addEventListener("click", () => fillGalleryDisplayForm(galleryDisplaySettings()));
+  reset.addEventListener("click", () => fillGalleryDisplayForm(galleryDefaults));
+  $("#copyGalleryDefaults").addEventListener("click", async () => {
+    if (!form.reportValidity()) return;
+    const json = JSON.stringify(readGalleryDisplayForm(form), null, 2) + "\n";
+    try {
+      await navigator.clipboard.writeText(json);
+      publishStatus.textContent = "設定をコピーしました。GitHub の編集画面に貼り付けてください。";
+      publishText.hidden = true;
+    } catch {
+      publishStatus.textContent = "表示された設定をコピーして、GitHub の編集画面に貼り付けてください。";
+      publishText.hidden = false;
+      const text = publishText.querySelector("textarea");
+      text.value = json;
+      text.select();
+    }
+  });
   $("#galleryFieldSettings").addEventListener("input", (event) => {
     const input = event.target;
     if (input.name.endsWith("-background")) input.closest("fieldset").querySelector('[name$="-useBackground"]').checked = true;
   });
-  $("#galleryDisplayForm").addEventListener("submit", (event) => {
+  form.addEventListener("submit", (event) => {
     event.preventDefault();
-    const data = new FormData(event.currentTarget);
-    galleryDisplay = galleryDisplaySettings({
-      placement: data.get("placement"), groupAccessions: data.has("groupAccessions"),
-      fields: Object.fromEntries(Object.keys(galleryFields).map((key) => [key, {
-        enabled: data.has(`${key}-enabled`), size: Number(data.get(`${key}-size`)),
-        color: data.get(`${key}-color`), background: data.get(`${key}-background`),
-        useBackground: data.has(`${key}-useBackground`),
-      }])),
-    });
+    galleryDisplay = readGalleryDisplayForm(form);
     if (!galleryDisplay.groupAccessions) state.galleryFolder = null;
-    try { localStorage.setItem(galleryDisplayKey, JSON.stringify(galleryDisplay)); }
+    try {
+      const settings = JSON.stringify(galleryDisplay);
+      if (settings === JSON.stringify(galleryDefaults)) localStorage.removeItem(galleryDisplayKey);
+      else localStorage.setItem(galleryDisplayKey, settings);
+    }
     catch { toast("このブラウザーに一覧の設定を保存できません。現在開いている画面に適用しました。"); }
     renderGallery();
     dialog.close();

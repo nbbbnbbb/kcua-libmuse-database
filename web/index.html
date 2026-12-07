@@ -127,6 +127,16 @@
         </select></label>
         <label class="checkbox"><input type="checkbox" name="groupAccessions">同じ資料番号の資料をフォルダにまとめる</label>
         <p class="hint">末尾3桁の枝番を除いた資料番号でまとめます。</p>
+        <details id="galleryPublishSettings" class="gallery-publish-settings" hidden>
+          <summary>公開版の既定設定を変更</summary>
+          <p class="hint">編集中の設定をコピーし、GitHub で既定設定ファイルの内容を置き換えてプルリクエストを作成します。<code>main</code> にマージすると、公開版の初期値が更新されます。</p>
+          <div class="toolbar">
+            <button type="button" id="copyGalleryDefaults">設定をコピー</button>
+            <a href="https://github.com/nbbbnbbb/kcua-libmuse-database/edit/main/web/gallery-defaults.json" target="_blank" rel="noopener">GitHub で編集</a>
+          </div>
+          <p id="galleryPublishStatus" class="hint" role="status"></p>
+          <label id="galleryPublishText" class="form-stack" hidden>公開用の設定（JSON）<textarea rows="5" readonly></textarea></label>
+        </details>
         <fieldset><legend>表示項目</legend><div id="galleryFieldSettings"></div></fieldset>
       </div>
       <div class="gallery-settings-actions">

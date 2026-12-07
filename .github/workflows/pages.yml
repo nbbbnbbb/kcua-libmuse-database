@@ -31,6 +31,7 @@ jobs:
           CATALOG_API_URL: ${{ vars.CATALOG_API_URL }}
         run: |
           python3 - <<'PY'
+          import json
           import os
           from pathlib import Path
           import re
@@ -39,6 +40,9 @@ jobs:
           api = os.environ["CATALOG_API_URL"]
           if not re.fullmatch(r"https://[a-zA-Z0-9.-]+/api/catalog", api):
               raise SystemExit("Set CATALOG_API_URL to the HTTPS /api/catalog endpoint.")
+          defaults = json.loads(Path("web/gallery-defaults.json").read_text(encoding="utf-8"))
+          if not isinstance(defaults, dict):
+              raise SystemExit("web/gallery-defaults.json must contain a JSON object.")
           shutil.copytree("web", "_site")
           page = Path("_site/index.html")
           html = page.read_text(encoding="utf-8")
