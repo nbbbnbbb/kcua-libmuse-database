@@ -386,6 +386,7 @@ function renderGalleryResults(filtered, appendFrom = 0) {
   $("#galleryResult").textContent = `${number.format(count)} 件${grouped ? ` / 一覧 ${number.format(entries.length)} 項目` : ""}${
     entries.length > shown ? `（${number.format(shown)} ${grouped ? "項目" : "件"}を表示）` : ""}`;
   const grid = $("#galleryGrid");
+  rememberGalleryGroupToggles(grid);
   grid.style.setProperty("--display-scale", displaySize() / 100);
   grid.style.setProperty("--dimension-unit", `${dimensions.scale}px`);
   const compare = state.route !== "quarantine" && dimensions.enabled && visible.length > 0;
@@ -401,7 +402,8 @@ function renderGalleryResults(filtered, appendFrom = 0) {
 function focusGalleryEntry(entry) {
   if (!entry) return;
   const grid = $("#galleryGrid");
-  const heading = entry.items && grid.querySelector(`[data-gallery-group="${CSS.escape(entry.id)}"] .gallery-group-heading h3`);
+  const group = entry.items && grid.querySelector(`[data-gallery-group="${CSS.escape(entry.id)}"]`);
+  const heading = group?.querySelector(":scope > summary, :scope > header h3");
   const id = CSS.escape(entry.items?.[0].id ?? entry.id);
   (heading || grid.querySelector(`[data-card="${id}"] .card-picture, [data-dimension-card="${id}"] button`))?.focus();
 }

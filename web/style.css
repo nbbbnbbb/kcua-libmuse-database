@@ -194,7 +194,15 @@ main {
 .gallery-group.is-single { grid-column: auto; padding: .4rem; }
 .gallery-group-heading { display: flex; align-items: baseline; flex-wrap: wrap; gap: .25rem .72rem; margin-bottom: .6rem; }
 .gallery-group.is-single > .gallery-group-heading { gap: .12rem .45rem; margin-bottom: .34rem; }
-.gallery-group-heading h3 { font-size: .97rem; color: var(--green); overflow-wrap: anywhere; }
+.gallery-group-title { font-size: .97rem; font-weight: 700; color: var(--green); overflow-wrap: anywhere; }
+.gallery-group > summary { cursor: pointer; list-style: none; border-radius: .2rem; }
+.gallery-group > summary::-webkit-details-marker { display: none; }
+.gallery-group > summary::before {
+  content: ""; width: .4rem; height: .4rem; flex: none; align-self: center;
+  border-right: 2px solid var(--green); border-bottom: 2px solid var(--green); transform: rotate(-45deg);
+}
+.gallery-group[open] > summary::before { transform: rotate(45deg); }
+.gallery-group:not([open]) > summary { margin-bottom: 0; }
 .gallery-group-context, .gallery-group-count { color: var(--muted); overflow-wrap: anywhere; }
 .gallery-accession-label {
   display: block; padding: .2rem .45rem; color: var(--muted); font-size: .75rem; font-variant-numeric: tabular-nums;
