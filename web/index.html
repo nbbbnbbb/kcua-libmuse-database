@@ -117,29 +117,43 @@
     <form id="galleryDisplayForm">
       <div class="dialog-top"><h2 id="gallerySettingsTitle">一覧表示の設定</h2><button type="button" class="quiet" id="closeGallerySettings">キャンセル</button></div>
       <div class="gallery-settings-content">
-        <label class="form-stack">情報の表示位置<select name="placement">
-          <option value="separate">画像の下に別枠表示</option>
-          <option value="overlay">画像上にオーバーレイ</option>
-        </select></label>
-        <label class="checkbox"><input type="checkbox" name="groupAccessions">同じ資料番号の資料を一覧内でまとめる</label>
-        <label class="form-stack">まとめる資料番号<select name="accessionGrouping">
-          <option value="base">枝番を除く（先頭9桁）</option>
-          <option value="full">枝番を含む（12桁）</option>
-        </select></label>
-        <details id="galleryPublishSettings" class="gallery-publish-settings" hidden>
-          <summary>公開版の既定設定を変更</summary>
-          <p class="hint">編集中の設定をコピーし、GitHub で既定設定ファイルの内容を置き換えてプルリクエストを作成します。<code>main</code> にマージすると、公開版の初期値が更新されます。</p>
-          <div class="toolbar">
-            <button type="button" id="copyGalleryDefaults">設定をコピー</button>
-            <a href="https://github.com/nbbbnbbb/kcua-libmuse-database/edit/main/web/gallery-defaults.json" target="_blank" rel="noopener">GitHub で編集</a>
-          </div>
-          <p id="galleryPublishStatus" class="hint" role="status"></p>
-          <label id="galleryPublishText" class="form-stack" hidden>公開用の設定（JSON）<textarea rows="5" readonly></textarea></label>
+        <details class="gallery-settings-preview" open>
+          <summary>情報表示のプレビュー</summary>
+          <div id="gallerySettingsPreview"></div>
         </details>
-        <fieldset><legend>表示項目</legend>
-          <p class="hint gallery-opacity-hint">画像に重ねる背景は、不透明度 0% で透明、100% で不透明になります。</p>
-          <div id="galleryFieldSettings"></div>
-        </fieldset>
+        <div class="gallery-settings-controls">
+          <label class="form-stack">情報の表示位置<select name="placement">
+            <option value="separate">画像の下に別枠表示</option>
+            <option value="overlay">画像上にオーバーレイ</option>
+          </select></label>
+          <fieldset><legend>情報欄の共通背景</legend>
+            <div class="gallery-background-controls">
+              <label class="checkbox"><input type="checkbox" name="infoBackgroundEnabled">背景色を使う</label>
+              <label class="form-stack">背景色<input type="color" name="infoBackgroundColor"></label>
+              <label class="form-stack">不透明度 (%)<input type="number" name="infoBackgroundOpacity" min="0" max="100" required></label>
+            </div>
+          </fieldset>
+          <fieldset><legend>表示項目と順序</legend>
+            <p class="hint gallery-field-instructions">左の取っ手で並べ替え、右のチェックで表示を切り替えます。項目名を開くと文字サイズと文字色を設定できます。</p>
+            <ol id="galleryFieldSettings"></ol>
+            <p id="galleryFieldOrderStatus" class="sr-only" role="status"></p>
+          </fieldset>
+          <label class="checkbox"><input type="checkbox" name="groupAccessions">同じ資料番号の資料を一覧内でまとめる</label>
+          <label class="form-stack">まとめる資料番号<select name="accessionGrouping">
+            <option value="base">枝番を除く（先頭9桁）</option>
+            <option value="full">枝番を含む（12桁）</option>
+          </select></label>
+          <details id="galleryPublishSettings" class="gallery-publish-settings" hidden>
+            <summary>公開版の既定設定を変更</summary>
+            <p class="hint">編集中の設定をコピーし、GitHub で既定設定ファイルの内容を置き換えてプルリクエストを作成します。<code>main</code> にマージすると、公開版の初期値が更新されます。</p>
+            <div class="toolbar">
+              <button type="button" id="copyGalleryDefaults">設定をコピー</button>
+              <a href="https://github.com/nbbbnbbb/kcua-libmuse-database/edit/main/web/gallery-defaults.json" target="_blank" rel="noopener">GitHub で編集</a>
+            </div>
+            <p id="galleryPublishStatus" class="hint" role="status"></p>
+            <label id="galleryPublishText" class="form-stack" hidden>公開用の設定（JSON）<textarea rows="5" readonly></textarea></label>
+          </details>
+        </div>
       </div>
       <div class="gallery-settings-actions">
         <button type="button" class="quiet" id="resetGallerySettings">初期設定に戻す</button>

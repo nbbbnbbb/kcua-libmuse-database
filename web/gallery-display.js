@@ -3,10 +3,11 @@
 const galleryFields = {
   groups: {label: "分類", size: 12, color: "#344c3f", content: (work) => tagsOf(work)},
   date: {label: "制作年", size: 12, content: (work) => escape(dateOf(work))},
-  title: {label: "作品名", size: 17, color: "#242c25", content: (work) => detailButton(work)},
+  title: {label: "作品名", size: 17, color: "#242c25", content: (work, preview) => preview ? escape(titleOf(work)) : detailButton(work)},
   artist: {label: "作者", size: 14, content: (work) => escape(artistOf(work))},
   catalogTags: {label: "主要な目録タグ", size: 12, color: "#344c3f",
-    content: (work) => mainTags.filter((tag) => work.catalogTags.has(tag)).map(browseTag).join("")},
+    content: (work, preview) => mainTags.filter((tag) => work.catalogTags.has(tag))
+      .map((tag) => preview ? `<span class="tag">${escape(tag)}</span>` : browseTag(tag)).join("")},
   personalTags: {label: "自分のタグ", size: 12, content: (work) => escape(noteOf(work.id).tags.join("・"))},
   id: {label: "資料番号", value: (work) => work.id},
   collection: {label: "コレクション・属性", value: (work) => work.scopes.map((scope) => scopes[scope][1]).join("、")},
@@ -25,6 +26,7 @@ const galleryFields = {
 };
 
 const galleryDisplayKey = "kcua-gallery-display";
+const galleryFieldKeys = Object.keys(galleryFields);
 const galleryFontRange = {min: 8, max: 48};
 const galleryGroupPageSize = 8;
 let galleryDefaults = galleryDisplaySettings();
@@ -33,24 +35,35 @@ let galleryDisplay = galleryDefaults;
 function galleryDisplaySettings(saved, defaults) {
   const validColor = (value) => typeof value === "string" && /^#[\da-f]{6}$/i.test(value);
   const boolean = (value, fallback) => typeof value === "boolean" ? value : fallback;
+  const fallbackOrder = defaults?.fieldOrder ?? galleryFieldKeys;
+  const fieldOrder = Array.isArray(saved?.fieldOrder)
+    ? [...new Set([...saved.fieldOrder.filter((key) => galleryFieldKeys.includes(key)), ...fallbackOrder])]
+    : fallbackOrder;
+  const fields = Object.fromEntries(Object.entries(galleryFields).map(([key, definition]) => {
+    const field = saved?.fields?.[key];
+    const fallback = defaults?.fields[key];
+    const size = field?.size;
+    return [key, {
+      enabled: boolean(field?.enabled, fallback?.enabled ?? Boolean(definition.content)),
+      size: Number.isInteger(size) && size >= galleryFontRange.min && size <= galleryFontRange.max ? size : fallback?.size ?? definition.size ?? 12,
+      color: validColor(field?.color) ? field.color.toLowerCase() : fallback?.color ?? definition.color ?? "#566259",
+    }];
+  }));
+  const legacy = fieldOrder.filter((key) => fields[key].enabled).map((key) => saved?.fields?.[key])
+    .find((field) => field?.useBackground === true);
+  const background = saved?.infoBackground ?? (legacy && {enabled: true, color: legacy.background, opacity: legacy.backgroundOpacity});
+  const opacity = background?.opacity;
   return {
     placement: ["overlay", "separate"].includes(saved?.placement) ? saved.placement : (defaults?.placement ?? "separate"),
     groupAccessions: boolean(saved?.groupAccessions, defaults?.groupAccessions ?? true),
     accessionGrouping: ["base", "full"].includes(saved?.accessionGrouping) ? saved.accessionGrouping : (defaults?.accessionGrouping ?? "base"),
-    fields: Object.fromEntries(Object.entries(galleryFields).map(([key, definition]) => {
-      const field = saved?.fields?.[key];
-      const fallback = defaults?.fields[key];
-      const size = field?.size;
-      const opacity = field?.backgroundOpacity;
-      return [key, {
-        enabled: boolean(field?.enabled, fallback?.enabled ?? Boolean(definition.content)),
-        size: Number.isInteger(size) && size >= galleryFontRange.min && size <= galleryFontRange.max ? size : fallback?.size ?? definition.size ?? 12,
-        color: validColor(field?.color) ? field.color.toLowerCase() : fallback?.color ?? definition.color ?? "#566259",
-        background: validColor(field?.background) ? field.background.toLowerCase() : fallback?.background ?? "#fffefa",
-        useBackground: boolean(field?.useBackground, fallback?.useBackground ?? false),
-        backgroundOpacity: Number.isInteger(opacity) && opacity >= 0 && opacity <= 100 ? opacity : fallback?.backgroundOpacity ?? 50,
-      }];
-    })),
+    infoBackground: {
+      enabled: boolean(background?.enabled, defaults?.infoBackground.enabled ?? false),
+      color: validColor(background?.color) ? background.color.toLowerCase() : defaults?.infoBackground.color ?? "#fffefa",
+      opacity: Number.isInteger(opacity) && opacity >= 0 && opacity <= 100 ? opacity : defaults?.infoBackground.opacity ?? 50,
+    },
+    fieldOrder,
+    fields,
   };
 }
 
@@ -71,18 +84,24 @@ function fillGalleryDisplayForm(settings) {
   form.elements.placement.value = settings.placement;
   form.elements.groupAccessions.checked = settings.groupAccessions;
   form.elements.accessionGrouping.value = settings.accessionGrouping;
-  $("#galleryFieldSettings").innerHTML = Object.entries(galleryFields).map(([key, {label}]) => {
+  form.elements.infoBackgroundEnabled.checked = settings.infoBackground.enabled;
+  form.elements.infoBackgroundColor.value = settings.infoBackground.color;
+  form.elements.infoBackgroundOpacity.value = settings.infoBackground.opacity;
+  $("#galleryFieldSettings").innerHTML = settings.fieldOrder.map((key) => {
+    const {label} = galleryFields[key];
     const field = settings.fields[key];
-    return `<fieldset class="gallery-field-settings"><legend>${label}</legend>
-      <label class="checkbox"><input type="checkbox" name="${key}-enabled" ${field.enabled ? "checked" : ""}>表示する</label>
-      <label>文字サイズ (px)<input type="number" name="${key}-size" value="${field.size}"
-        min="${galleryFontRange.min}" max="${galleryFontRange.max}" required></label>
-      <label>文字色<input type="color" name="${key}-color" value="${field.color}"></label>
-      <label>背景色<input type="color" name="${key}-background" value="${field.background}"></label>
-      <label class="checkbox"><input type="checkbox" name="${key}-useBackground" ${field.useBackground ? "checked" : ""}>背景色を使う</label>
-      <label>重ねた背景の不透明度 (%)<input type="number" name="${key}-backgroundOpacity"
-        value="${field.backgroundOpacity}" min="0" max="100" required></label>
-    </fieldset>`;
+    return `<li class="gallery-field-row" data-gallery-field="${key}">
+      <button type="button" class="gallery-field-handle quiet" aria-label="${label}の順序を変更"
+        title="ドラッグまたは上下の矢印キーで移動"><span aria-hidden="true">⠿</span></button>
+      <details><summary>${label}</summary>
+        <div class="gallery-field-detail">
+          <label class="form-stack">文字サイズ (px)<input type="number" name="${key}-size" value="${field.size}"
+            min="${galleryFontRange.min}" max="${galleryFontRange.max}" required></label>
+          <label class="form-stack">文字色<input type="color" name="${key}-color" value="${field.color}"></label>
+        </div>
+      </details>
+      <label class="checkbox gallery-field-visible"><input type="checkbox" name="${key}-enabled" ${field.enabled ? "checked" : ""} aria-label="${label}を表示"></label>
+    </li>`;
   }).join("");
 }
 
@@ -90,13 +109,123 @@ function readGalleryDisplayForm(form) {
   const data = new FormData(form);
   return galleryDisplaySettings({
     placement: data.get("placement"), groupAccessions: data.has("groupAccessions"), accessionGrouping: data.get("accessionGrouping"),
-    fields: Object.fromEntries(Object.keys(galleryFields).map((key) => [key, {
+    infoBackground: {
+      enabled: data.has("infoBackgroundEnabled"), color: data.get("infoBackgroundColor"), opacity: Number(data.get("infoBackgroundOpacity")),
+    },
+    fieldOrder: Array.from($("#galleryFieldSettings").children, (row) => row.dataset.galleryField),
+    fields: Object.fromEntries(galleryFieldKeys.map((key) => [key, {
       enabled: data.has(`${key}-enabled`), size: Number(data.get(`${key}-size`)),
-      color: data.get(`${key}-color`), background: data.get(`${key}-background`),
-      useBackground: data.has(`${key}-useBackground`),
-      backgroundOpacity: Number(data.get(`${key}-backgroundOpacity`)),
+      color: data.get(`${key}-color`),
     }])),
   });
+}
+
+function bindGalleryFieldOrder(dialog, updatePreview) {
+  const list = $("#galleryFieldSettings");
+  const status = $("#galleryFieldOrderStatus");
+  const header = dialog.querySelector(".dialog-top");
+  const footer = dialog.querySelector(".gallery-settings-actions");
+  const preview = dialog.querySelector(".gallery-settings-preview");
+  let drag;
+
+  function moveField(row, before, handle) {
+    if (row.parentElement !== list || before === row.nextElementSibling) return;
+    list.insertBefore(row, before);
+    handle.focus({preventScroll: true});
+    row.scrollIntoView({block: "nearest"});
+    const position = [...list.children].indexOf(row) + 1;
+    status.textContent = `${galleryFields[row.dataset.galleryField].label}を${position}番目に移動しました。`;
+    updatePreview();
+  }
+
+  function markDrop() {
+    drag.before?.classList.remove("is-drop-before");
+    drag.before = [...list.children].find((row) => {
+      if (row === drag.row) return false;
+      const {top, height} = row.getBoundingClientRect();
+      return drag.y < top + height / 2;
+    }) || null;
+    drag.before?.classList.add("is-drop-before");
+    list.classList.toggle("is-drop-last", !drag.before);
+  }
+
+  function trackDrop() {
+    const headerBottom = header.getBoundingClientRect().bottom;
+    const previewBox = preview.getBoundingClientRect();
+    const top = drag.x >= previewBox.left && drag.x <= previewBox.right ? Math.max(headerBottom, previewBox.bottom) : headerBottom;
+    if (drag.y < top + 18) dialog.scrollTop -= 10;
+    else if (drag.y > footer.getBoundingClientRect().top - 18) dialog.scrollTop += 10;
+    markDrop();
+    drag.frame = requestAnimationFrame(trackDrop);
+  }
+
+  function stopDrag(commit) {
+    if (!drag) return;
+    const {row, before, handle, frame, moving} = drag;
+    drag = null;
+    if (!moving) return;
+    cancelAnimationFrame(frame);
+    row.classList.remove("is-dragging");
+    before?.classList.remove("is-drop-before");
+    list.classList.remove("is-drop-last");
+    if (commit) moveField(row, before, handle);
+  }
+
+  list.addEventListener("pointerdown", (event) => {
+    const handle = event.target.closest(".gallery-field-handle");
+    if (!handle || event.button !== 0 || drag) return;
+    const row = handle.closest(".gallery-field-row");
+    drag = {row, handle, id: event.pointerId, start: event.clientY, x: event.clientX, y: event.clientY, before: null};
+    list.setPointerCapture(event.pointerId);
+  });
+  list.addEventListener("pointermove", (event) => {
+    if (event.pointerId !== drag?.id) return;
+    drag.x = event.clientX;
+    drag.y = event.clientY;
+    if (!drag.moving && Math.abs(drag.y - drag.start) >= 4) {
+      drag.moving = true;
+      drag.row.classList.add("is-dragging");
+      trackDrop();
+    }
+  });
+  list.addEventListener("pointerup", (event) => {
+    if (event.pointerId !== drag?.id) return;
+    if (drag.moving) {
+      drag.y = event.clientY;
+      markDrop();
+    }
+    stopDrag(true);
+  });
+  for (const name of ["pointercancel", "lostpointercapture"]) {
+    list.addEventListener(name, (event) => { if (event.pointerId === drag?.id) stopDrag(false); });
+  }
+  dialog.addEventListener("close", () => stopDrag(false));
+
+  list.addEventListener("keydown", (event) => {
+    const handle = event.target.closest(".gallery-field-handle");
+    if (!handle || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
+    event.preventDefault();
+    const row = handle.closest(".gallery-field-row");
+    const sibling = event.key === "ArrowUp" ? row.previousElementSibling : row.nextElementSibling;
+    if (sibling) moveField(row, event.key === "ArrowUp" ? sibling : sibling.nextElementSibling, handle);
+  });
+}
+
+function renderGallerySettingsPreview(work, settings) {
+  const preview = $("#gallerySettingsPreview");
+  if (!work) {
+    preview.textContent = "プレビューに表示できる資料がありません。";
+    return;
+  }
+  const dimension = state.route !== "quarantine" && dimensions.enabled;
+  const showMargins = dimension && state.showMargins;
+  const overlay = settings.placement === "overlay" && hasImage(work);
+  const info = galleryInfo(work, overlay, dimension, settings, true);
+  const picture = `<div class="card-picture">${imageMarkup(work, true, showMargins)}</div>`;
+  preview.innerHTML = `<article class="card">
+    ${galleryMedia(picture, info, overlay, work, showMargins)}
+    ${!overlay && info ? `<div class="card-body">${info}</div>` : ""}
+  </article>`;
 }
 
 function bindGalleryDisplaySettings() {
@@ -106,19 +235,29 @@ function bindGalleryDisplaySettings() {
   const publishStatus = $("#galleryPublishStatus");
   const publishText = $("#galleryPublishText");
   const reset = $("#resetGallerySettings");
+  let previewWork;
+  const updatePreview = () => renderGallerySettingsPreview(previewWork, readGalleryDisplayForm(form));
+  bindGalleryFieldOrder(dialog, updatePreview);
   if (catalogAPI) {
     publish.hidden = false;
     reset.textContent = "公開版の既定値に戻す";
   }
   $("#openGallerySettings").addEventListener("click", () => {
     fillGalleryDisplayForm(galleryDisplay);
+    const matching = filteredGallery();
+    previewWork = matching.find(hasImage) || state.works.find(hasImage) || matching[0] || state.works[0];
+    renderGallerySettingsPreview(previewWork, galleryDisplay);
+    $("#galleryFieldOrderStatus").textContent = "";
     publish.open = false;
     publishStatus.textContent = "";
     publishText.hidden = true;
     dialog.showModal();
   });
   $("#closeGallerySettings").addEventListener("click", () => dialog.close());
-  reset.addEventListener("click", () => fillGalleryDisplayForm(galleryDefaults));
+  reset.addEventListener("click", () => {
+    fillGalleryDisplayForm(galleryDefaults);
+    renderGallerySettingsPreview(previewWork, galleryDefaults);
+  });
   $("#copyGalleryDefaults").addEventListener("click", async () => {
     if (!form.reportValidity()) return;
     const json = JSON.stringify(readGalleryDisplayForm(form), null, 2) + "\n";
@@ -134,12 +273,14 @@ function bindGalleryDisplaySettings() {
       text.select();
     }
   });
-  $("#galleryFieldSettings").addEventListener("input", (event) => {
-    const input = event.target;
-    if (input.matches('[name$="-background"], [name$="-backgroundOpacity"]')) {
-      input.closest("fieldset").querySelector('[name$="-useBackground"]').checked = true;
-    }
+  form.addEventListener("input", (event) => {
+    if (["infoBackgroundColor", "infoBackgroundOpacity"].includes(event.target.name)) form.elements.infoBackgroundEnabled.checked = true;
+    updatePreview();
   });
+  form.addEventListener("invalid", (event) => {
+    const details = event.target.closest(".gallery-field-row details");
+    if (details) details.open = true;
+  }, true);
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     const settings = readGalleryDisplayForm(form);
@@ -158,20 +299,24 @@ function bindGalleryDisplaySettings() {
   });
 }
 
-function galleryInfo(work, overlay, dimension = false) {
-  const fields = Object.entries(galleryFields).map(([key, definition]) => {
-    const field = galleryDisplay.fields[key];
+function galleryInfo(work, overlay, dimension = false, settings = galleryDisplay, preview = false) {
+  const fields = settings.fieldOrder.map((key) => {
+    const definition = galleryFields[key];
+    const field = settings.fields[key];
     if (!field.enabled || (definition.dimensionOnly && !dimension)) return "";
     const value = definition.value && display(definition.value(work), "");
-    const content = definition.content ? definition.content(work) : value && `<span>${definition.label}：</span>${escape(value)}`;
+    const original = definition.content ? definition.content(work, preview) : value && `<span>${definition.label}：</span>${escape(value)}`;
+    const content = original || (preview ? `${definition.label}の表示例` : "");
     if (!content) return "";
-    const background = field.useBackground ? field.background : "transparent";
-    const style = `--field-size:${field.size}px;--field-color:${field.color};--field-background:${background};--field-opacity:${field.backgroundOpacity}%`;
+    const style = `--field-size:${field.size}px;--field-color:${field.color}`;
     const tag = key === "title" ? "h3" : "div";
-    const text = ["groups", "catalogTags"].includes(key) ? content : `<span class="gallery-field-text">${content}</span>`;
-    return `<${tag} class="gallery-field gallery-field-${key}${field.useBackground ? " has-background" : ""}" style="${style}">${text}</${tag}>`;
+    return `<${tag} class="gallery-field gallery-field-${key}" style="${style}">${content}</${tag}>`;
   }).join("");
-  return fields ? `<div class="gallery-info${overlay ? " is-overlay" : ""}">${fields}</div>` : "";
+  if (!fields) return "";
+  const {enabled, color, opacity} = settings.infoBackground;
+  const tint = enabled && opacity > 0;
+  const style = tint ? ` style="--gallery-info-tint:color-mix(in srgb, ${color} ${opacity}%, transparent)"` : "";
+  return `<div class="gallery-info${overlay ? " is-overlay" : ""}${tint ? " has-background" : ""}"${style}>${fields}</div>`;
 }
 
 function galleryMedia(picture, info, overlay, work, showMargins = false) {
