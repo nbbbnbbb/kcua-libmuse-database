@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow, noimageindex">
+  <meta name="referrer" content="no-referrer">
+  <title>会場資料室 | 景聴園「画の時代、絵の呼吸」</title>
+  <link rel="stylesheet" href="./visit.css">
+  <script src="./visit.js" defer></script>
+</head>
+<body>
+  <header class="mast">
+    <div class="shell">
+      <p class="eyebrow">景聴園　画の時代、絵の呼吸</p>
+      <h1>会場資料室</h1>
+      <p class="intro">気になった絵から、資料をたどる。京都市立芸術大学芸術資料館の公開目録を、モチーフや作家名から探せます。</p>
+    </div>
+  </header>
+  <main class="shell">
+    <section class="finder" aria-label="資料を探す">
+      <form id="finder">
+        <label for="q">作品名・作家名・資料番号</label>
+        <div class="search"><input type="search" id="q" maxlength="120" placeholder="例：牛、雪舟、屏風" enterkeyhint="search"><button type="submit">探す</button></div>
+        <fieldset><legend>モチーフで探す</legend><div class="chips" id="motifs">
+          <button type="button" data-tag="動物" aria-pressed="false">動物</button>
+          <button type="button" data-tag="人物" aria-pressed="false">人物</button>
+          <button type="button" data-tag="風景" aria-pressed="false">風景</button>
+          <button type="button" data-tag="植物" aria-pressed="false">植物</button>
+        </div></fieldset>
+        <div class="filters"><label>資料の種類<select id="group">
+          <option value="">すべて</option><option value="絵手本">絵手本</option><option value="模本">模本</option><option value="卒業制作">卒業制作</option>
+        </select></label><label class="image-filter"><input id="images" type="checkbox" checked>画像のある資料のみ</label><button class="text-button" id="clear-filters" type="button">条件を戻す</button></div>
+      </form>
+      <p id="notice" class="notice">このページは収蔵品を探すためのものです。検索結果すべてが会場に展示されているわけではありません。</p>
+    </section>
+    <div class="results-head"><h2>資料一覧</h2><p id="status" role="status" aria-live="polite">資料を読み込んでいます…</p></div>
+    <button type="button" id="retry" hidden>読み込み直す</button>
+    <div id="results" class="results"></div>
+    <button type="button" id="more" class="more" hidden>さらに表示</button>
+  </main>
+  <footer class="shell footer">資料情報の出典：<a href="https://libmuse.kcua.ac.jp/muse/">京都市立芸術大学芸術資料館</a></footer>
+  <dialog id="detail" aria-labelledby="work-title">
+    <button type="button" id="close" class="close">閉じる</button>
+    <div id="detail-body"></div>
+  </dialog>
+  <noscript><p class="shell">資料室を開くには JavaScript を有効にしてください。</p></noscript>
+</body>
+</html>
