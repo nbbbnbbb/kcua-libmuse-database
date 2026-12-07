@@ -26,7 +26,7 @@
       <nav class="main-nav" aria-label="表示の切り替え">
         <a href="#gallery" data-route="gallery"><span aria-hidden="true">▦</span>収蔵品一覧</a>
         <a href="#shortlist" data-route="shortlist"><span aria-hidden="true">◇</span>検討候補<b id="shortlistCount"></b></a>
-        <a href="#lists" data-route="lists"><span aria-hidden="true">☰</span>リスト</a>
+        <a href="#lists" data-route="lists"><span aria-hidden="true">☰</span><span class="list-nav-label">リスト</span></a>
         <a href="#compare" data-route="compare"><span aria-hidden="true">◫</span>寸法比較<b id="compareCount"></b></a>
         <a href="#timeline" data-route="timeline"><span aria-hidden="true">▥</span>年表</a>
         <a href="#relations" data-route="relations"><span aria-hidden="true">⌘</span>作品の関係</a>
@@ -91,9 +91,13 @@
 
       <section id="listsPanel" class="panel" hidden>
         <div class="page-heading list-heading">
-          <h1>リスト</h1>
-          <button type="button" class="primary" id="newList" aria-haspopup="dialog">新規リスト</button>
+          <h1 id="listsHeadingTitle">リスト</h1>
+          <div class="list-heading-actions">
+            <button type="button" class="quiet" id="refreshSharedLists" hidden>更新</button>
+            <button type="button" class="primary" id="newList" aria-haspopup="dialog">新規リスト</button>
+          </div>
         </div>
+        <p class="hint" id="listSyncStatus" role="status"></p>
         <div class="list-workspace">
           <nav id="listNavigation" class="list-navigation" aria-label="保存したリスト" hidden></nav>
           <div id="listContent"></div>
@@ -190,6 +194,7 @@
         <button type="button" class="quiet" id="closeListDialog">キャンセル</button>
       </div>
       <div class="list-dialog-content form-stack">
+        <p class="hint" id="listSharingNotice" hidden>リスト名と追加した資料は、公開版の利用者全員に表示されます。</p>
         <p id="listDialogWork" hidden></p>
         <label class="form-stack" id="listPickerLabel" hidden>保存先
           <select name="list" id="listPicker"></select>

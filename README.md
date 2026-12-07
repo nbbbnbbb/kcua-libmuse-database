@@ -86,7 +86,9 @@
 
 ## 公開資料室
 
-公開版は GitHub Pages で画面を配信し、Vercel の読み取り用 API から Neon に取り込んだ目録を取得します。検討候補・メモ・比較順・手動で記録した関係・リストは閲覧しているブラウザー内に保存されます。「検討記録を保存」でJSONを書き出せます。
+公開版は GitHub Pages で画面を配信し、Vercel の API から Neon の目録と共有リストを取得します。検討候補・メモ・比較順・手動で記録した関係は閲覧しているブラウザー内に保存されます。「検討記録を保存」でJSONを書き出せます。以前の版でブラウザーに保存したリストもこのJSONに含まれます。
+
+公開版の **共有リストを保存** で作成したリスト名と資料番号は、目録と同じNeonに保存されます。公開版の利用者全員が「共有リスト」タブから閲覧し、PDF・JPG・CSVを書き出せます。追加・取り外し・名前変更・削除には作成時にブラウザーへ保存した編集キーを使います。ブラウザーのサイトデータを消去すると、そのブラウザーからの編集権限は失われます。
 
 URLを知っていれば認証なしで閲覧できます。検索結果への掲載を避けるため HTML に `noindex` を設定し、Vercel の目録APIと画像にも `X-Robots-Tag` で同じ指定を返します。Vercel の `robots.txt` では、Google と Bing が検索除外の指定を読めるようにして、その他のクローラーには巡回しないよう指定します。
 
@@ -106,4 +108,8 @@ Vercelにリンクした `server` フォルダーで初回に `npm ci` を実行
 
 画像の掲載根拠は [資料館の掲載条件](https://libmuse.kcua.ac.jp/muse/guide/#image) を参照してください。資料館のURLを直接使う場合は `--image-archive` の代わりに `--embed-list` を指定し、画像ZIPを省いて目録JSONだけを取り込めます。既定の掲載リストは [public-image-accessions.txt](public-image-accessions.txt) です。
 
-APIを変更した場合は同じフォルダーから `npx vercel deploy --prod` を実行します。GitHub Pages の Actions 変数 `CATALOG_API_URL` には Vercel の公開 HTTPS URL を `/api/catalog` まで指定します。画面の変更は `main` にマージすると Pages に反映されます。
+共有リストを初めて有効にする場合は、デプロイ前に `server` で次のコマンドを実行し、公開版と同じNeonに共有リスト用テーブルを作成します。作成済みのテーブルと目録はそのまま使えます。
+
+    npx vercel env run -e production -- node init-shared-lists.js
+
+APIを変更した場合は同じフォルダーから `npx vercel deploy --prod` を実行します。共有リストの書き込みを受け付ける画面のオリジンは既定で `https://nbbbnbbb.github.io` です。別のオリジンで公開する場合は、Vercel の環境変数 `SHARED_LIST_ORIGIN` に設定します。GitHub Pages の Actions 変数 `CATALOG_API_URL` には Vercel の公開 HTTPS URL を `/api/catalog` まで指定します。画面の変更は `main` にマージすると Pages に反映されます。

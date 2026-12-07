@@ -61,24 +61,21 @@ const routeURL = () => location.hash.slice(1) || "gallery";
 const catalogAPI = $('meta[name="kcua-catalog-api"]').content;
 const reviewKey = `kcua-review:${location.pathname.replace(/index\.html$/, "")}`;
 
-async function request(url, method = "GET", body) {
+async function request(url, method = "GET", body, createdListId) {
   if (!catalogAPI) return fetchJSON(url, method, body);
-  if (url.startsWith("/api/lists")) return requestBrowserLists(url, method, body);
-  if (url === "/api/review" && method === "GET") {
-    const review = browserReview(url, method);
-    const {lists} = await requestBrowserLists("/api/lists", "GET").catch(() => ({lists: []}));
-    return {...review, lists};
-  }
+  if (url.startsWith("/api/lists")) return requestSharedLists(url, method, body, createdListId);
   return browserReview(url, method, body);
 }
 
-async function fetchJSON(url, method = "GET", body) {
+async function fetchJSON(url, method = "GET", body, extraHeaders = {}) {
   const response = await fetch(url, {
-    method,
-    ...(body === undefined ? {} : {"headers": {"Content-Type": "application/json"}, body: JSON.stringify(body)}),
+    method, headers: extraHeaders,
+    ...(body === undefined ? {} : {
+      headers: {...extraHeaders, "Content-Type": "application/json"}, body: JSON.stringify(body),
+    }),
   });
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.error || "データを読み込めませんでした。");
+  const data = await response.json().catch(() => null);
+  if (!response.ok || data === null) throw new Error(data?.error || "データを読み込めませんでした。");
   return data;
 }
 
@@ -149,7 +146,9 @@ function browserReview(url, method, body) {
 async function exportBrowserReview(event) {
   event.preventDefault();
   try {
-    const json = JSON.stringify(await request("/api/review"), null, 2);
+    const review = await request("/api/review");
+    const lists = await readPreviousBrowserLists();
+    const json = JSON.stringify(lists.length ? {...review, lists} : review, null, 2);
     downloadCatalogFile(new Blob([json], {type: "application/json"}), "kcua-research.json");
   } catch {
     toast("検討記録を保存できませんでした。");
@@ -1198,7 +1197,7 @@ function renderRoute() {
   if (panel === "relations") renderRelations();
   if (panel === "lists") {
     renderLists();
-    if (previousRoute && previousRoute !== route) refreshLists();
+    if (previousRoute !== route && (catalogAPI || previousRoute)) refreshLists();
   }
 }
 
