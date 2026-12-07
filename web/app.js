@@ -57,7 +57,131 @@ const tagsOf = (work) => work.groups.map((group) =>
   `<span class="tag" data-group="${escape(group)}">${escape(group)}</span>`).join("");
 const browseTag = (tag) => `<button type="button" class="tag" data-browse-tag="${escape(tag)}"
   aria-label="${escape(tag)}のタグで探す">${escape(tag)}</button>`;
-const routeURL = () => location.hash.slice(1) || "gallery";
+const routeURL = () => location.hash.slice(1).split("?")[0] || "gallery";
+
+const shareableViews = ["gallery", "timeline"];
+const publicTagLabels = new Map();
+const galleryLinkFields = {q: "search", collection: "scope", from: "yearFrom", to: "yearTo", sort: "sort"};
+const sharedYear = (value) => /^\d{1,4}$/.test(value || "") && Number(value) > 0 ? String(Number(value)) : "";
+const sharedText = (value) => Array.from((value || "").trim()).slice(0, 240).join("");
+
+function shareTags(params) {
+  const pairs = new Map();
+  for (const label of params.getAll("tag").slice(0, 32)) {
+    const key = tagKey(label);
+    if (publicTagLabels.has(key)) pairs.set(key, publicTagLabels.get(key));
+  }
+  return pairs;
+}
+
+function searchLink(route) {
+  if (!shareableViews.includes(route)) return null;
+  const params = new URLSearchParams();
+  const timelineView = route === "timeline";
+  const filters = timelineView ? timeline : state;
+  const add = (key, value) => { if (value) params.set(key, value); };
+  if (timelineView) {
+    add("category", timeline.group !== "すべて" ? timeline.group : "");
+    add("images", timeline.imagesOnly ? "1" : "");
+    add("ranges", timeline.showRanges ? "1" : "0");
+    add("step", timeline.step);
+    add("year", sharedYear(String(timeline.anchor)));
+    add("sort", timeline.priority);
+  } else {
+    for (const [key, id] of Object.entries(galleryLinkFields)) {
+      const value = $(`#${id}`).value;
+      add(key, key === "q" ? sharedText(value) :
+        key === "from" || key === "to" ? sharedYear(value) :
+        key === "sort" && value === "recommended" ? "" : value);
+    }
+    add("category", state.category !== "すべて" ? state.category : "");
+    add("images", $("#imagesOnly").checked ? "1" : "");
+  }
+  for (const key of [...filters.selectedTags.keys()].filter((key) => publicTagLabels.has(key)).slice(0, 32)) {
+    params.append("tag", publicTagLabels.get(key));
+  }
+  const url = new URL(location.href);
+  // Keep search terms in the fragment, so the host and any referrer do not receive them.
+  url.hash = `${route}?${params.toString()}`;
+  return url;
+}
+
+function syncSearchLink(replace = false) {
+  const url = searchLink(state.route);
+  if (url && url.href !== location.href) {
+    history[replace ? "replaceState" : "pushState"](null, "", url.href);
+  }
+}
+
+function restoreSearchLink(route) {
+  const fragment = location.hash.slice(1);
+  const separator = fragment.indexOf("?");
+  if (separator < 0 || !shareableViews.includes(route)) return;
+  const params = new URLSearchParams(fragment.slice(separator + 1));
+  const category = categories.includes(params.get("category")) ? params.get("category") : "すべて";
+  const tags = shareTags(params);
+  if (route === "timeline") {
+    const step = Number(params.get("step"));
+    if (timelineSteps.some(([value]) => value === step) && timeline.step !== step) setTimelineStep(step);
+    const year = Number(sharedYear(params.get("year")));
+    if (year) {
+      const {min, max} = timelineYearRange();
+      timeline.anchor = Math.max(min, Math.min(max, year));
+    }
+    timeline.scrollLeft = null;
+    timeline.group = category;
+    timeline.imagesOnly = params.get("images") === "1";
+    timeline.showRanges = params.get("ranges") !== "0";
+    timeline.priority = timelinePriorities.some(([value]) => value === params.get("sort")) ? params.get("sort") : "image";
+    timeline.selectedTags = tags;
+    timeline.undatedShown = 16;
+    timelineIndex = null;
+    showTagFilters(Boolean(tags.size), "chrono");
+  } else {
+    const sort = params.get("sort");
+    $("#search").value = sharedText(params.get("q"));
+    $("#scope").value = Object.hasOwn(scopes, params.get("collection")) ? params.get("collection") : "";
+    $("#yearFrom").value = sharedYear(params.get("from"));
+    $("#yearTo").value = sharedYear(params.get("to"));
+    $("#sort").value = [...$("#sort").options].some((item) => item.value === sort) ? sort : "recommended";
+    $("#imagesOnly").checked = params.get("images") === "1";
+    $("#extraFilters").hidden = !($("#scope").value || $("#yearFrom").value || $("#yearTo").value);
+    $("#moreFilters").setAttribute("aria-expanded", !$("#extraFilters").hidden);
+    state.category = category;
+    state.selectedTags = tags;
+    state.shown = pageSize;
+    showTagFilters(Boolean(tags.size));
+    resetDimensionOrder("gallery:gallery");
+  }
+}
+
+function bindSearchLink(button, view) {
+  if (!button) return;
+  button.addEventListener("click", async () => {
+    const url = searchLink(view);
+    if (!url) return;
+    syncSearchLink(true);
+    const filters = view === "timeline" ? timeline : state;
+    const privateTags = [...filters.selectedTags.keys()].some((key) => !publicTagLabels.has(key));
+    try {
+      await navigator.clipboard.writeText(url.href);
+      toast(privateTags ? "検索リンクをコピーしました。自分のタグは含みません。" : "検索リンクをコピーしました。");
+    } catch {
+      toast("コピーできませんでした。アドレス欄からコピーしてください。");
+    }
+  });
+}
+
+function addSearchLinkButton(nextTo, view) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "quiet";
+  button.textContent = "検索リンクをコピー";
+  button.title = "目録の検索条件を共有します。個人メモや非公開の候補は含みません。";
+  button.id = `copySearchLink-${view}`;
+  nextTo.after(button);
+  bindSearchLink(button, view);
+}
 const catalogAPI = $('meta[name="kcua-catalog-api"]').content;
 const reviewKey = `kcua-review:${location.pathname.replace(/index\.html$/, "")}`;
 
@@ -1174,6 +1298,8 @@ function renderRoute() {
     state.galleryView = route;
   }
   state.route = route;
+  restoreSearchLink(route);
+  $("#copySearchLink-gallery").hidden = route !== "gallery";
   const panel = galleryRoutes.includes(route) ? "gallery" : route;
   for (const element of all(".panel")) element.hidden = element.id !== panel + "Panel";
   for (const link of all("[data-route]")) {
@@ -1194,6 +1320,7 @@ function renderRoute() {
   }
   if (panel === "compare") renderCompare();
   if (panel === "timeline") renderTimeline();
+  if (shareableViews.includes(route) && !location.hash.includes("?")) syncSearchLink(true);
   if (panel === "relations") renderRelations();
   if (panel === "lists") {
     renderLists();
@@ -1201,7 +1328,8 @@ function renderRoute() {
   }
 }
 
-function applyFilters() {
+function applyFilters(replace = false) {
+  syncSearchLink(replace);
   state.shown = pageSize;
   resetDimensionOrder(`gallery:${state.route}`);
   renderGallery();
@@ -1229,6 +1357,7 @@ function handleClick(event) {
       $("#chronoTagQuery").value = "";
       showTagFilters(true, "chrono");
       renderTimeline();
+      syncSearchLink();
       $("#chronoTagFiltersToggle").focus();
       return;
     }
@@ -1243,8 +1372,10 @@ function handleClick(event) {
     const prefix = state.route === "timeline" ? "chrono" : "";
     const {selectedTags} = tagFilterState(prefix);
     if (!selectedTags.delete(key)) selectedTags.set(key, action.selectTag);
-    if (prefix) renderTimeline();
-    else applyFilters();
+    if (prefix) {
+      renderTimeline();
+      syncSearchLink();
+    } else applyFilters();
     const target = [...group.querySelectorAll("[data-select-tag]")].find((item) =>
       tagKey(item.dataset.selectTag) === key && !item.disabled);
     const fallback = tagFilterField(prefix, "tagFilters").hidden ? "tagFiltersToggle" : "tagQuery";
@@ -1283,6 +1414,7 @@ function handleClick(event) {
     const work = state.byId.get(action.chronoWork);
     $("#detailDialog").close();
     gotoTimelineYear(work.first_year, work);
+    if (state.route === "timeline") syncSearchLink();
   }
   if (action.graphFocus) {
     if ($("#detailDialog").open) $("#detailDialog").close();
@@ -1318,7 +1450,10 @@ function handleClick(event) {
     state.scale = null;
     fitComparison?.();
   }
-  if (state.route === "timeline") handleTimelineClick(button);
+  if (state.route === "timeline") {
+    handleTimelineClick(button);
+    if (action.chronoPeriod || action.chronoEvent) syncSearchLink(true);
+  }
   if (button.id === "graphPlus") networkView?.zoomBy(1.28);
   if (button.id === "graphMinus") networkView?.zoomBy(1 / 1.28);
   if (button.id === "graphFit") networkView?.fit();
@@ -1342,7 +1477,10 @@ function handleChange(event) {
   updateDimensionControl(input);
   if (input.id.endsWith("DimensionScale") || input.id.endsWith("DisplaySize")) saveDimensions();
   if (["imagesOnly", "sort", "scope", "yearFrom", "yearTo"].includes(input.id)) applyFilters();
-  if (state.route === "timeline") handleTimelineChange(input);
+  if (state.route === "timeline") {
+    handleTimelineChange(input);
+    if (["chronoStep", "chronoGroup", "chronoImages", "chronoRanges", "chronoPriority"].includes(input.id)) syncSearchLink();
+  }
   updateNetworkControl(input);
 }
 
@@ -1355,7 +1493,10 @@ function handleSubmit(event) {
   if (form.id === "chronoJump") {
     event.preventDefault();
     const year = form.elements.year.valueAsNumber;
-    if (Number.isInteger(year)) gotoTimelineYear(year);
+    if (Number.isInteger(year)) {
+      gotoTimelineYear(year);
+      syncSearchLink();
+    }
   }
   if (form.id === "graphSearch") {
     event.preventDefault();
@@ -1425,6 +1566,8 @@ function handleSubmit(event) {
 function bindEvents() {
   bindGalleryDisplaySettings();
   bindLists();
+  addSearchLinkButton($("#moreFilters"), "gallery");
+  addSearchLinkButton($("#chronoTagFiltersToggle"), "timeline");
   for (const prefix of ["", "chrono"]) {
     const fields = $("#tagFilterFields").content.cloneNode(true);
     for (const field of fields.querySelectorAll("[id]")) field.id = tagFilterId(prefix, field.id);
@@ -1444,7 +1587,7 @@ function bindEvents() {
   document.addEventListener("submit", handleSubmit);
   document.addEventListener("input", (event) => {
     const input = event.target;
-    if (input.id === "search") applyFilters();
+    if (input.id === "search") applyFilters(true);
     if (input.id.endsWith("DisplaySize")) updateDisplaySize(input);
     if (input.id.endsWith("DimensionScale")) updateDimensionScale(input);
     if (input.id === "compareScale") {
@@ -1513,6 +1656,9 @@ async function initialize() {
   const [catalog, review] = await Promise.all([loadCatalog("catalog"), request("/api/review"), restoreGalleryDisplay()]);
   state.works = prepareWorks(catalog.works);
   state.byId = new Map(state.works.map((work) => [work.id, work]));
+  for (const work of state.works) {
+    for (const [key, label] of work.catalogTags) publicTagLabels.set(key, label);
+  }
   state.quarantineCount = catalog.quarantine_count;
   $("#quarantineCount").textContent = number.format(state.quarantineCount);
   Object.assign(state, review);
