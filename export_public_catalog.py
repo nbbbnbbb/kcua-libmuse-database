@@ -17,6 +17,7 @@ PUBLIC_FIELDS = (
     "date_label", "acquisition", "size_label", "attribute", "scopes", "source_url",
     "image_url", "image_status", "other_image_url", "image", "pixels", "image_bounds", "image_credit",
     "first_year", "last_year", "year_kind", "height", "width", "catalog_tags",
+    "coverage_reason", "source_categories",
 )
 
 
@@ -71,15 +72,28 @@ def main():
                         help="掲載許諾済みのローカル画像をそのまま収録するZIPの出力先")
     images.add_argument("--embed-list", type=Path,
                         help="資料館の元URLを直接表示する資料番号リスト（既定: public-image-accessions.txt）")
+    parser.add_argument("--image-allowlist", type=Path,
+                        help="画像ZIPに含める掲載許諾済みの資料番号（1行1件）")
     args = parser.parse_args()
     if not CATALOG.is_file():
         parser.error("公開目録のSQLiteファイルが見つかりません。")
 
     embed_ids = frozenset()
+    allowed_ids = None
     if args.image_archive:
         if args.image_archive.resolve() == args.output.resolve():
             parser.error("目録JSONと画像ZIPには異なる出力先を指定してください。")
+        if args.image_allowlist:
+            try:
+                lines = args.image_allowlist.read_text(encoding="utf-8-sig").splitlines()
+            except OSError as error:
+                parser.error(str(error))
+            allowed_ids = frozenset(line.split("#", 1)[0].strip() for line in lines) - {""}
+            if not allowed_ids or any(not re.fullmatch(r"[0-9]+", accession) for accession in allowed_ids):
+                parser.error("画像の掲載リストには資料番号を1行に1件記入してください。")
     else:
+        if args.image_allowlist:
+            parser.error("--image-allowlist には --image-archive を指定してください。")
         try:
             lines = (args.embed_list or EMBED_LIST).read_text(encoding="utf-8-sig").splitlines()
         except OSError as error:
@@ -97,9 +111,11 @@ def main():
         works = catalog.pop("works")
         if not works and section == "catalog":
             parser.error("公開目録に資料がありません。")
-        embedded.update(work["id"] for work in works if work.get("image"))
         if args.image_archive:
             for work in works:
+                if allowed_ids is not None and work["id"] not in allowed_ids:
+                    for field in ("image", "image_bounds", "pixels", "image_credit"):
+                        work.pop(field, None)
                 if not work.get("image"):
                     continue
                 match = IMAGE_PATH.fullmatch(work["image"])
@@ -107,11 +123,12 @@ def main():
                     parser.error(f"資料 {work['id']} の画像パスを確認してください。")
                 filenames.add(match[1])
                 work["image"] = f"/api/image?file={match[1]}"
+        embedded.update(work["id"] for work in works if work.get("image"))
         chunks = make_chunks(works)
         manifest[section] = {**catalog, "count": len(works), "parts": len(chunks)}
         sections[section] = chunks
 
-    if missing := embed_ids - embedded:
+    if missing := (allowed_ids if allowed_ids is not None else embed_ids) - embedded:
         parser.error(f"資料館の画像を確認できない資料番号があります。{'、'.join(sorted(missing))}")
     data = {"manifest": manifest, "sections": sections}
     if args.image_archive:

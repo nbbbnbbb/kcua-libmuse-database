@@ -25,7 +25,7 @@ SUBJECTS = (
         "鴉": r"鴉|烏図|烏之図",
         "小鳥": r"鶯|鵯|鶺鴒|雲雀|四十雀|山雀|目白|山鳥|瑠璃鳥|鶉|鵲|百舌|杜鵑|時鳥|雉|蒼鳥",
         "馬": r"^馬(?:$|図|之図|像)|[牧群仔野騎駿白黒神唐名]馬|馬上|馬匹|馬之図",
-        "牛": r"^牛(?:$|図|之図)|牧牛|水牛|牛車|牛之図",
+        "牛": r"^牛(?:$|図|之図)|十牛[図圖]|騎牛|牧牛|水牛|牛車|牛之図",
         "犬": r"狗児|犬図|犬之図|^犬$|[仔子愛狆]犬|狆図",
         "猫": r"猫|ねこ",
         "猿": r"[猿猴]",
@@ -109,6 +109,8 @@ TITLE_TOPICS = {
     "曼荼羅": r"曼荼羅|曼陀羅|マンダラ|両界曼陀|胎蔵界|金剛界",
     "来迎": r"来迎|來迎",
     "涅槃": r"涅槃",
+    "十牛図": r"十牛[図圖]",
+    "壁画": r"壁[画畫]|法隆寺.{0,10}金堂",
     "神道": r"神道|神社|神輿|鳥居|神職|祭神|神宮|神祇|神宝|天照大神|神事",
     "道教・仙人": r"道教|仙人|群仙|仙女|呂洞賓|鍾馗|西王母|鉄拐|八仙",
     "龍": r"[竜龍](?!門|田|猛|王丸|樹|智|華|山|光|安寺|吟|溪|渓|図案家)|[竜龍]王",
@@ -177,6 +179,7 @@ TECHNIQUES = {
     "版画": r"木版|銅版|石版|リトグラフ|リノカット|セリグラフ|シルクスクリーン|エッチング|木口木版",
     "木版": r"木版",
     "銅版": r"銅版|エッチング",
+    "コロタイプ": r"コロタイプ",
     "書": r"書跡|墨書|毛筆書|筆写",
     "篆刻": r"篆刻",
     "鉛筆画": r"鉛筆描|鉛筆画",
@@ -273,9 +276,11 @@ def catalog_tags(work):
         details.append("骨描")
     if work.get("attribute") == "模本":
         details.append("模写")
+    elif work.get("attribute") == "複製":
+        details.append("複製")
     remark = unicodedata.normalize("NFKC", work.get("remark", ""))
     if "卒業作品" in remark or "修了作品" in remark:
         details.extend(tag for tag, pattern in COURSE_RULES if pattern.search(remark))
     image = reviewed_image_tags().get(work["id"], ())
-    tags = dict.fromkeys((*subjects, *image, *details))
+    tags = dict.fromkeys((*subjects, *image, *details, *work.get("coverage_tags", ())))
     return [tag for tag in BROAD_SUBJECTS if tag in tags] + [tag for tag in tags if tag not in BROAD_SUBJECTS]

@@ -129,7 +129,8 @@ def read_catalog(*, quarantined=False, public=False, embed_ids=frozenset()):
         for row in db.execute(join):
             work = json.loads(row["document"])
             scopes = work["scopes"]
-            is_quarantined = "east" not in scopes and not GRADUATION_SCOPES.isdisjoint(scopes)
+            is_quarantined = ("east" not in scopes and "recovered" not in scopes
+                              and not GRADUATION_SCOPES.isdisjoint(scopes))
             quarantine_count += is_quarantined
             if is_quarantined != quarantined:
                 continue
