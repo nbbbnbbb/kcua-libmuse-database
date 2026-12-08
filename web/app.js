@@ -601,7 +601,7 @@ async function setCompare(order) {
 }
 
 function visibleWork(id) {
-  return state.byId.get(id) || (["quarantine", "lists"].includes(state.route) ? state.quarantineById.get(id) : undefined);
+  return state.byId.get(id) || (["quarantine", "lists", "exhibition"].includes(state.route) ? state.quarantineById.get(id) : undefined);
 }
 
 function openDetail(id) {
