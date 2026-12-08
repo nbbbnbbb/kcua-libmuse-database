@@ -140,7 +140,7 @@
         <div class="exhibition-layout">
           <aside class="exhibition-source">
             <label for="exhibitionSource">作品を選ぶ</label><select id="exhibitionSource"></select>
-            <p class="hint">作品を壁へドラッグ。タッチでは作品、壁の順にタップ。</p>
+            <p class="hint">作品を壁へドラッグするか、配置ボタン、壁面の順に選びます。</p>
             <div id="exhibitionWorks" class="exhibition-works"></div>
           </aside>
           <div>
@@ -170,10 +170,10 @@
               <button type="button" data-exhibition-export="all" data-format="csv" disabled>CSV</button>
             </div>
             <p id="exhibitionExportStatus" class="hint" role="status" hidden></p>
-            <p id="exhibitionMountHint" class="hint">壁面の作品を選ぶと表具を設定できます。</p>
+            <p id="exhibitionMountHint" class="hint">作品にマウスを重ねると資料情報が表示されます。作品を選ぶと表具を設定できます。</p>
             <fieldset class="wall-mount" id="exhibitionMount" hidden>
               <legend>表具の設定</legend>
-              <p><strong id="exhibitionMountTitle"></strong></p>
+              <p><strong><button type="button" class="text-action" id="exhibitionMountTitle"></button></strong></p>
               <div class="wall-mount-fields" role="group" aria-label="表具の余分の寸法と色">
                 <label>上（mm）<input type="number" min="0" step="1" data-mount-field="top"></label>
                 <label>下（mm）<input type="number" min="0" step="1" data-mount-field="bottom"></label>
@@ -195,6 +195,7 @@
             <p class="hint">壁と作品は矢印キーで 10 mm、Shift を押すと 100 mm 移動。作品は Delete で壁から外します。</p>
           </div>
         </div>
+        <div id="exhibitionWorkPreview" class="wall-work-preview" hidden></div>
       </section>
 
       <section id="timelinePanel" class="panel" hidden>

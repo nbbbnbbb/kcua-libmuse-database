@@ -145,6 +145,8 @@ function wallCommitPosition(wall, point) {
 
 let wallDrag = null;
 let wallImagesPending;
+let wallPreviewAnchor;
+let wallPreviewTimer;
 function wallEnsureLinkedWorks() {
   if (state.quarantine !== null || state.quarantineError || wallImagesPending) return;
   const list = state.lists.find((entry) => entry.id === wallPlanner.source);
@@ -178,6 +180,69 @@ function wallArtworkStyle(i) {
   return `--x:${i.x};--y:${i.y};--w:${w};--h:${h};--top:${top};--bottom:${bottom};--side:${side};--mount-color:${color}`;
 }
 
+function wallHidePreview() {
+  clearTimeout(wallPreviewTimer);
+  wallPreviewAnchor = null;
+  $("#exhibitionWorkPreview").hidden = true;
+}
+
+function bindWallWorkPreview(panel) {
+  const preview = $("#exhibitionWorkPreview");
+  panel.addEventListener("pointerover", (event) => {
+    if (event.pointerType === "touch" || event.buttons || $("#detailDialog").open) return;
+    if (preview.contains(event.target)) {
+      clearTimeout(wallPreviewTimer);
+      return;
+    }
+    const anchor = event.target.closest("[data-preview-work], [data-design-item]");
+    if (!anchor) return;
+    clearTimeout(wallPreviewTimer);
+    if (anchor === wallPreviewAnchor) return;
+    const {i} = wallLocate(anchor.dataset.designItem);
+    const work = wallWork(i?.work ?? anchor.dataset.previewWork);
+    if (!work) {
+      wallHidePreview();
+      return;
+    }
+    const paper = i ?? wallSize(work);
+    const metadata = [
+      ["資料番号", work.id],
+      ["作者", artistOf(work)],
+      ["制作年", dateOf(work)],
+      ["法量", display(work.size_label, "") || (paper ? wallFormatSize(paper) : "")],
+      ["表具込み", i?.mount ? wallFormatSize(wallMountedSize(i)) : ""],
+    ];
+    preview.innerHTML = `<strong>${detailButton(work)}</strong><dl>${metadata.filter(([, value]) => value)
+      .map(([label, value]) => `<dt>${label}</dt><dd>${escape(value)}</dd>`).join("")}</dl>`;
+    wallPreviewAnchor = anchor;
+    preview.hidden = false;
+    const rect = anchor.getBoundingClientRect();
+    const viewport = document.documentElement;
+    const left = Math.max(8, Math.min(rect.left, viewport.clientWidth - preview.offsetWidth - 8));
+    const below = rect.bottom + 6;
+    const maxTop = viewport.clientHeight - preview.offsetHeight - 8;
+    const top = below <= maxTop ? below : Math.min(rect.top - preview.offsetHeight - 6, maxTop);
+    preview.style.left = `${left}px`;
+    preview.style.top = `${Math.max(8, top)}px`;
+  });
+  panel.addEventListener("pointerout", (event) => {
+    if (!wallPreviewAnchor) return;
+    const {target, relatedTarget} = event;
+    if ((wallPreviewAnchor.contains(target) || preview.contains(target)) &&
+        !wallPreviewAnchor.contains(relatedTarget) && !preview.contains(relatedTarget)) {
+      wallPreviewTimer = setTimeout(wallHidePreview, 240);
+    }
+  });
+  panel.addEventListener("dragstart", wallHidePreview);
+  document.addEventListener("scroll", (event) => {
+    if (wallPreviewAnchor && !preview.contains(event.target)) wallHidePreview();
+  }, {capture: true, passive: true});
+  window.addEventListener("resize", wallHidePreview);
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && wallPreviewAnchor && !$("#detailDialog").open) wallHidePreview();
+  });
+}
+
 function wallRenderMountControls() {
   const {i} = wallLocate(wallPlanner.selectedItem);
   $("#exhibitionMount").hidden = !i;
@@ -185,7 +250,12 @@ function wallRenderMountControls() {
   if (!i) return;
   const mount = i.mount ?? wallDefaultMount;
   const moving = wallPlanner.pending?.item === i.id;
-  $("#exhibitionMountTitle").textContent = wallArtworkTitle(i);
+  const work = wallWork(i.work);
+  const title = $("#exhibitionMountTitle");
+  title.textContent = work ? titleOf(work) : i.work;
+  title.disabled = !work;
+  if (work) title.dataset.detail = work.id;
+  else delete title.dataset.detail;
   for (const input of all("[data-mount-field]")) input.value = mount[wallMountFields[input.dataset.mountField]];
   $("#exhibitionPaperSize").textContent = wallFormatSize(i);
   $("#exhibitionMountedSize").textContent = wallFormatSize(wallMountedSize(i));
@@ -219,8 +289,7 @@ function wallEditMount(input) {
       const button = $(`[data-design-item="${i.id}"]`);
       if (button) {
         button.setAttribute("style", wallArtworkStyle(i));
-        button.title = wallArtworkLabel(i);
-        button.setAttribute("aria-label", button.title);
+        button.setAttribute("aria-label", wallArtworkLabel(i));
       }
     } else {
       message = "表具込みの寸法が壁より大きくなります。余分の寸法を小さくしてください。";
@@ -260,6 +329,7 @@ function wallRenderBoards() {
   wallEnsureLinkedWorks();
   const host=$("#exhibitionWalls"), left=host.scrollLeft, top=host.scrollTop;
   const layout = $("#exhibitionWallLayout");
+  if (wallPreviewAnchor && layout.contains(wallPreviewAnchor)) wallHidePreview();
   host.style.setProperty("--wall-scale",wallPlanner.zoom/1000+"px");
   layout.innerHTML=wallPlanner.plan.walls.map((w)=>{
     const moveLabel = escape(`${w.name}を移動`);
@@ -269,7 +339,7 @@ function wallRenderBoards() {
       w.items.map((i)=>{
         const msg = escape(wallArtworkLabel(i));
         return `<button type="button" class="wall-art" draggable="true" data-design-item="${i.id}"
-          aria-pressed="${i.id === wallPlanner.selectedItem}" aria-label="${msg}" title="${msg}" style="${wallArtworkStyle(i)}">
+          aria-pressed="${i.id === wallPlanner.selectedItem}" aria-label="${msg}" style="${wallArtworkStyle(i)}">
           <span class="wall-paper">${wallPhoto(wallWork(i.work), true) || escape(wallArtworkTitle(i))}</span></button>`;
       }).join("")+'</div><p class="hint">'+number.format(w.width)+' × '+number.format(w.height)+' mm · '+w.items.length+'点</p></section>';
   }).join("");
@@ -285,11 +355,16 @@ function wallRenderSources() {
   $("#exhibitionSource").innerHTML=options(opts,wallPlanner.source);
   const list=state.lists.find((l)=>l.id===wallPlanner.source);
   const works=list?(list.works||[]).map(wallWork).filter(Boolean):state.works.filter((w)=>noteOf(w.id).shortlisted);
-  $("#exhibitionWorks").innerHTML=works.map((w)=>{
+  const host = $("#exhibitionWorks");
+  if (wallPreviewAnchor && host.contains(wallPreviewAnchor)) wallHidePreview();
+  host.innerHTML=works.map((w)=>{
     const s=wallSize(w);
-    return '<button type="button" class="wall-candidate" data-design-work="'+w.id+'" draggable="'+Boolean(s)+'" aria-pressed="'+
-      (wallPlanner.pending?.work===w.id)+'" '+(s?"":"disabled")+'>'+wallPhoto(w)+'<span>'+escape(titleOf(w))+
-      '<small>'+(s?number.format(s.w)+' × '+number.format(s.h)+' mm':"寸法要確認")+'</small></span></button>';
+    return `<div class="wall-candidate" data-preview-work="${w.id}" draggable="${Boolean(s)}">
+      <button type="button" class="wall-candidate-place" data-design-work="${w.id}"
+        aria-label="${escape(titleOf(w))}の配置先を選ぶ" aria-pressed="${wallPlanner.pending?.work === w.id}" ${s ? "" : "disabled"}>
+        ${wallPhoto(w) || "配置"}</button>
+      <div>${detailButton(w)}<small>${s ? wallFormatSize(s) : "寸法要確認"}</small></div>
+    </div>`;
   }).join("") || '<p class="hint">このリストに作品がありません。</p>';
 }
 function wallRenderSaved() {
@@ -480,6 +555,7 @@ function bindWallMovement(host) {
 function bindExhibition() {
  const panel=$("#exhibitionPanel");
  bindWallMovement($("#exhibitionWalls"));
+ bindWallWorkPreview(panel);
  panel.addEventListener("input",(e)=>{
    if(e.target.id==="exhibitionName"){wallPlanner.plan.name=e.target.value;wallPlanner.dirty=true;}
    if(e.target.id==="exhibitionZoom"){wallPlanner.zoom=e.target.valueAsNumber;$("#exhibitionWalls").style.setProperty("--wall-scale",wallPlanner.zoom/1000+"px");}
@@ -586,8 +662,8 @@ function bindExhibition() {
    }catch(error){wallStatus(error.message);}
  });
  panel.addEventListener("dragstart",(e)=>{
-   const b=e.target.closest("[data-design-work],[data-design-item]");if(!b)return;
-   e.dataTransfer.setData("application/x-kcua-wall",JSON.stringify({item:b.dataset.designItem,work:b.dataset.designWork}));
+   const b=e.target.closest("[data-preview-work],[data-design-item]");if(!b)return;
+   e.dataTransfer.setData("application/x-kcua-wall",JSON.stringify({item:b.dataset.designItem,work:b.dataset.previewWork}));
    e.dataTransfer.effectAllowed=b.dataset.designItem?"move":"copy";
  });
  panel.addEventListener("dragover",(e)=>{if(e.target.closest("[data-design-wall]")&&e.dataTransfer.types.includes("application/x-kcua-wall"))e.preventDefault();});
