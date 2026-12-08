@@ -271,9 +271,9 @@ function renderTimelineTagFilters() {
   renderTagFilters(works, "chrono");
 }
 
-function renderTimeline() {
+function renderTimeline(preserveScroll = true) {
   const {min, max} = timelineYearRange();
-  const previous = $("#chronoScroll");
+  const previous = preserveScroll ? $("#chronoScroll") : null;
   if (previous?.clientWidth && timeline.scrollLeft !== null) timeline.scrollLeft = previous.scrollLeft;
   const previousWidth = previous?.querySelector(".chrono-column")?.offsetWidth;
   const periodOffset = previousWidth && previous.classList.contains("chrono-measured") !== dimensions.enabled && timeline.scrollLeft !== null
@@ -428,7 +428,7 @@ function gotoTimelineYear(year, work = null) {
   timeline.opened.set(from, active);
   if (state.route !== "timeline") {
     timeline.scrollLeft = null;
-    location.hash = "timeline";
+    navigateView("timeline", false);
   } else {
     if (redrawControls) renderTimeline();
     else refreshTimelineColumn(from);
