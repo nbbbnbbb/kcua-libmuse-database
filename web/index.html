@@ -6,7 +6,8 @@
   <meta name="description" content="京都市立芸術大学芸術資料館の絵手本、模本、卒業制作を見比べる研究用データベース">
   <meta name="robots" content="noindex, nofollow, noimageindex">
   <meta name="kcua-catalog-api" content="">
-  <title>画の時代、絵の呼吸｜資料データベース</title>
+  <title>収蔵品一覧ー資料館データベース</title>
+  <link rel="icon" type="image/png" sizes="32x32" href="./favicon.png">
   <link rel="stylesheet" href="./style.css">
   <link rel="stylesheet" href="./exhibition.css">
   <script src="./chronology.js" defer></script>
@@ -28,17 +29,17 @@
         <span>画の時代、絵の呼吸<small>資料データベース</small></span>
       </a>
       <nav class="main-nav" aria-label="表示の切り替え">
-        <a href="#gallery" data-route="gallery"><span aria-hidden="true">▦</span>収蔵品一覧</a>
-        <a href="#shortlist" data-route="shortlist"><span aria-hidden="true">◇</span>検討候補<b id="shortlistCount"></b></a>
-        <a href="#lists" data-route="lists"><span aria-hidden="true">☰</span><span class="list-nav-label">リスト</span></a>
-        <a href="#compare" data-route="compare"><span aria-hidden="true">◫</span>寸法比較<b id="compareCount"></b></a>
-        <a href="#exhibition" data-route="exhibition"><span aria-hidden="true">▤</span>展示設計</a>
-        <a href="#timeline" data-route="timeline"><span aria-hidden="true">▥</span>年表</a>
-        <a href="#relations" data-route="relations"><span aria-hidden="true">⌘</span>作品の関係</a>
+        <a href="#gallery" data-route="gallery"><span aria-hidden="true">▦</span><span class="route-label">収蔵品一覧</span></a>
+        <a href="#shortlist" data-route="shortlist"><span aria-hidden="true">◇</span><span class="route-label">検討候補</span><b id="shortlistCount"></b></a>
+        <a href="#lists" data-route="lists"><span aria-hidden="true">☰</span><span class="route-label">リスト</span></a>
+        <a href="#compare" data-route="compare"><span aria-hidden="true">◫</span><span class="route-label">寸法比較</span><b id="compareCount"></b></a>
+        <a href="#exhibition" data-route="exhibition"><span aria-hidden="true">▤</span><span class="route-label">展示設計</span></a>
+        <a href="#timeline" data-route="timeline"><span aria-hidden="true">▥</span><span class="route-label">年表</span></a>
+        <a href="#relations" data-route="relations"><span aria-hidden="true">⌘</span><span class="route-label">作品の関係</span></a>
       </nav>
       <div class="sidebar-foot">
         <span class="local-state"><span aria-hidden="true"></span><b id="editionLabel">ローカル資料室</b></span>
-        <a href="#quarantine" data-route="quarantine">隔離資料 <b id="quarantineCount"></b></a>
+        <a href="#quarantine" data-route="quarantine"><span class="route-label">隔離資料</span> <b id="quarantineCount"></b></a>
         <a id="reviewExport" href="/api/review/export" download>検討記録を保存</a>
         <a id="catalogSource" href="https://libmuse.kcua.ac.jp/muse/cgi-bin/database/search.php" target="_blank" rel="noopener">芸術資料館の収蔵品検索</a>
       </div>

@@ -388,8 +388,6 @@ function bindLists() {
   $("#refreshSharedLists").addEventListener("click", refreshLists);
   if (catalogAPI) {
     bindListTransfers();
-    $("#listsHeadingTitle").textContent = "共有リスト";
-    $('[data-route="lists"] .list-nav-label').textContent = "共有リスト";
     $("#newList").textContent = "共有リストを作成";
     $("#refreshSharedLists").hidden = false;
     $("#listSharingNotice").hidden = false;

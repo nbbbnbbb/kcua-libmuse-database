@@ -29,6 +29,7 @@ CATALOG = DATA / "catalog.sqlite3"
 REVIEW = DATA / "research.sqlite3"
 STATIC = {
     "/": ROOT / "web" / "index.html",
+    "/favicon.png": ROOT / "web" / "favicon.png",
     "/style.css": ROOT / "web" / "style.css",
     "/app.js": ROOT / "web" / "app.js",
     "/gallery-display.js": ROOT / "web" / "gallery-display.js",
@@ -310,8 +311,10 @@ class StudyHandler(BaseHTTPRequestHandler):
         try:
             if path in STATIC:
                 file = STATIC[path]
-                self.reply(file.read_bytes(), content_type=mimetypes.guess_type(file)[0] + "; charset=utf-8",
-                           compress=True)
+                content_type = mimetypes.guess_type(file)[0]
+                if not content_type.startswith("image/"):
+                    content_type += "; charset=utf-8"
+                self.reply(file.read_bytes(), content_type=content_type, compress=True)
             elif image := IMAGE_PATH.fullmatch(path):
                 self.send_image(image[1])
             elif path == "/api/catalog":
