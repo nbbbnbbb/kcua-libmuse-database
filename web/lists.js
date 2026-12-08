@@ -139,7 +139,7 @@ function listWorkMarkup(id, editable, transferable) {
 
 function renderLists() {
   let list = activeList();
-  if (!list) {
+  if (!list && (!catalogAPI || listView.loaded)) {
     list = state.lists[0];
     selectList(list?.id || "");
   }

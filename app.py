@@ -40,6 +40,7 @@ STATIC = {
     "/list-export.js": ROOT / "web" / "list-export.js",
     "/exhibition.css": ROOT / "web" / "exhibition.css",
     "/exhibition.js": ROOT / "web" / "exhibition.js",
+    "/view-history.js": ROOT / "web" / "view-history.js",
 }
 IMAGE_PATH = re.compile(r"/images/([a-f0-9]{64}\.(?:jpg|png|gif|webp))")
 MUSEUM_IMAGE = re.compile(r"https://libmuse\.kcua\.ac\.jp/muse/cgi-bin/opac/(\d+)\.(?:jpe?g|png|gif|webp)", re.I)

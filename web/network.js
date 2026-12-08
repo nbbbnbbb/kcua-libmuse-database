@@ -385,8 +385,8 @@ function networkFocus(id, useEditor = false) {
   graph.limit = defaultGraph.limit;
   graph.links = defaultGraph.links;
   saveNetwork();
-  if (routeURL() === "relations") renderRelations();
-  else location.hash = "relations";
+  if (state.route === "relations") renderRelations();
+  else navigateView("relations", false);
 }
 
 function selectNetworkWork(value) {
