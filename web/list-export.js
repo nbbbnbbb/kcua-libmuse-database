@@ -26,10 +26,11 @@ function catalogCSV(lines) {
 }
 
 function savedListCSV(name, works) {
-  const columns = ["リスト名", "資料番号", "作品名", "作者", "制作年", "法量", "コレクション",
+  const hasWalls = works.some((work) => work.wallName !== undefined);
+  const columns = ["リスト名", ...(hasWalls ? ["壁面"] : []), "資料番号", "作品名", "作者", "制作年", "法量", "コレクション",
     "資料の属性", "形態・員数", "技法", "材質", "備考", "目録タグ", "掲載ページ", "画像の出典"];
   return catalogCSV([columns, ...works.map((work) => [
-    name, work.id, titleOf(work), work.artist, work.date_label, work.size_label,
+    name, ...(hasWalls ? [work.wallName] : []), work.id, titleOf(work), work.artist, work.date_label, work.size_label,
     work.scopes?.map((scope) => scopes[scope][1]).join("、"),
     work.attribute, work.form, work.technique, work.material, work.remark,
     work.catalog_tags?.join("、"), work.source_url, savedListImageCredit(work),
@@ -67,6 +68,7 @@ function listExportLayout(context, name, works) {
     const title = wrapListText(context, titleOf(work), textWidth);
     context.font = `23px ${listExportFont}`;
     const details = [`資料番号 ${work.id}`,
+      work.wallName ? `壁面 ${work.wallName}` : "",
       work.scopes ? `${artistOf(work)}  ·  ${dateOf(work)}` : "",
       display(work.size_label, "") ? `法量 ${work.size_label}` : "",
       savedListImageCredit(work) ? `画像 ${savedListImageCredit(work)}` : "",
