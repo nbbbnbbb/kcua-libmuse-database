@@ -15,9 +15,18 @@ function clean(p,id){
    if (hasPosition && (!mm(w.x, 0, wallLayoutLimit) || !mm(w.y, 0, wallLayoutLimit))) throw Error();
    const position = hasPosition ? {x: w.x, y: w.y} : {};
    return {id:wid,name:w.name.trim(),width:w.width,height:w.height,...position,items:w.items.map((i)=>{
-     if(!i||typeof i.work!=="string"||!/^\d{1,20}$/.test(i.work)||!mm(i.w,1,w.width)||!mm(i.h,1,w.height)||
-        !mm(i.x,0,w.width-i.w)||!mm(i.y,0,w.height-i.h))throw Error();
-     return {id:safeId(i.id),work:i.work,w:i.w,h:i.h,x:i.x,y:i.y};
+     if(!i||typeof i.work!=="string"||!/^\d{1,20}$/.test(i.work)||!mm(i.w,1,w.width)||!mm(i.h,1,w.height))throw Error();
+     let mount;
+     if (i.mount !== undefined) {
+       const m = i.mount;
+       if (!m || !mm(m.side, 0, w.width) || !mm(m.top, 0, w.height) || !mm(m.bottom, 0, w.height) ||
+           typeof m.color !== "string" || !/^#[0-9a-f]{6}$/i.test(m.color)) throw Error();
+       mount = {top: m.top, bottom: m.bottom, side: m.side, color: m.color};
+     }
+     const width = i.w + 2 * (mount?.side ?? 0);
+     const height = i.h + (mount ? mount.top + mount.bottom : 0);
+     if (!mm(i.x, 0, w.width - width) || !mm(i.y, 0, w.height - height)) throw Error();
+     return {id:safeId(i.id),work:i.work,w:i.w,h:i.h,x:i.x,y:i.y,...(mount ? {mount} : {})};
    })};
   })};
 }
@@ -47,7 +56,7 @@ export default {async fetch(request){
     const sql=neon(process.env.DATABASE_URL);
     if(m==="GET"){
      const rows=await sql`SELECT document FROM public_exhibition_designs ORDER BY updated_at DESC LIMIT 50`;
-     return reply({designs:rows.map((r)=>r.document), wallCoordinates:true});
+     return reply({designs:rows.map((r)=>r.document), wallCoordinates:true, mountDimensions:true});
     }
     const rows=m==="DELETE"?await sql`DELETE FROM public_exhibition_designs WHERE id=${id} AND edit_key_hash=${hash} RETURNING id`:
      await sql`INSERT INTO public_exhibition_designs (id,document,edit_key_hash) VALUES (${id},${JSON.stringify(plan)}::jsonb,${hash})

@@ -1,8 +1,10 @@
 "use strict";
-const wallPlanner = {plan:null, saved:[], zoom:100, selectedWall:"", source:"candidates", pending:null, dirty:false, cloud:[], online:false, remoteLayout:false, checking:false, exporting:false};
+const wallPlanner = {plan:null, saved:[], zoom:100, selectedWall:"", selectedItem:"", source:"candidates", pending:null, dirty:false, cloud:[], online:false, remoteLayout:false, remoteMounts:false, checking:false, exporting:false};
 const wallLayoutLimit = 1000000;
 const wallGrid = 100;
 const wallArrows = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1]};
+const wallDefaultMount = {top: 0, bottom: 0, side: 0, color: "#808080"};
+const wallMountFields = {top: "top", bottom: "bottom", left: "side", right: "side", color: "color"};
 const wallUuid = () => crypto.randomUUID();
 const wallId = (v) => typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(v);
 const wallWorkId = (v) => typeof v === "string" && /^\d{1,20}$/.test(v);
@@ -12,6 +14,10 @@ const wallStore = () => reviewKey + ":wall-drafts-v1";
 const wallKey = (id) => reviewKey + ":wall-public-key:" + id;
 const wallNew = (i) => ({id:wallUuid(), name:"壁面 " + i, width:4000, height:2400, items:[]});
 const wallNewPlan = () => ({id:wallUuid(), name:"無題の展示案", walls:[wallNew(1)]});
+function wallMountedSize(i) {
+  const {top, bottom, side} = i.mount ?? wallDefaultMount;
+  return {w: i.w + 2 * side, h: i.h + top + bottom};
+}
 function wallValidate(plan) {
   if (!plan || !wallId(plan.id) || !wallName(plan.name,100) || !Array.isArray(plan.walls) || !wallInt(plan.walls.length,1,24)) return false;
   const ids = new Set();
@@ -24,8 +30,13 @@ function wallValidate(plan) {
     ids.add(w.id); count += w.items.length;
     if (count > 250) return false;
     for (const i of w.items) {
-      if (!i || !wallId(i.id) || ids.has(i.id) || !wallWorkId(i.work) || !wallInt(i.w,1,w.width) ||
-        !wallInt(i.h,1,w.height) || !wallInt(i.x,0,w.width-i.w) || !wallInt(i.y,0,w.height-i.h)) return false;
+      if (!i || !wallId(i.id) || ids.has(i.id) || !wallWorkId(i.work) ||
+        !wallInt(i.w,1,w.width) || !wallInt(i.h,1,w.height)) return false;
+      const m = i.mount;
+      if (m !== undefined && (!m || !wallInt(m.side, 0, w.width) || !wallInt(m.top, 0, w.height) ||
+          !wallInt(m.bottom, 0, w.height) || typeof m.color !== "string" || !/^#[0-9a-f]{6}$/i.test(m.color))) return false;
+      const size = wallMountedSize(i);
+      if (!wallInt(i.x, 0, w.width - size.w) || !wallInt(i.y, 0, w.height - size.h)) return false;
       ids.add(i.id);
     }
   } return true;
@@ -47,8 +58,9 @@ function wallSize(work) {
   return {w:Math.round(work.width * 10), h:Math.round(work.height * 10)};
 }
 function wallPosition(w, i, x, y) {
-  if (i.w > w.width || i.h > w.height || !Number.isFinite(x) || !Number.isFinite(y)) return null;
-  return {x:Math.round(Math.max(0,Math.min(w.width-i.w,x))), y:Math.round(Math.max(0,Math.min(w.height-i.h,y)))};
+  const size = wallMountedSize(i);
+  if (size.w > w.width || size.h > w.height || !Number.isFinite(x) || !Number.isFinite(y)) return null;
+  return {x:Math.round(Math.max(0,Math.min(w.width-size.w,x))), y:Math.round(Math.max(0,Math.min(w.height-size.h,y)))};
 }
 const wallFind = (id) => wallPlanner.plan.walls.find((w) => w.id === id);
 const wallWork = (id) => state.byId.get(id) || state.quarantineById.get(id);
@@ -68,6 +80,7 @@ function wallInitializePositions(plan) {
 function wallSelect(id) {
   const wall = wallFind(id);
   if (!wall) return;
+  if (wallPlanner.selectedWall !== id) wallSelectItem("");
   wallPlanner.selectedWall = id;
   $("#exhibitionWallSelect").value = id;
   for (const field of ["name", "width", "height"]) $(`[data-wall-field="${field}"]`).value = wall[field];
@@ -147,16 +160,84 @@ function wallEnsureLinkedWorks() {
   }).finally(() => { wallImagesPending = null; });
 }
 function wallLocate(id) {
+  if (!id) return {};
   for(const w of wallPlanner.plan.walls) {const i=w.items.find((i)=>i.id===id); if(i)return {w,i};}
   return {};
 }
+
+const wallFormatSize = ({w, h}) => `${number.format(w)} × ${number.format(h)} mm`;
+const wallArtworkTitle = (i) => {
+  const work = wallWork(i.work);
+  return work ? titleOf(work) : i.work;
+};
+const wallArtworkLabel = (i) =>
+  `${wallArtworkTitle(i)}、表具込み ${wallFormatSize(wallMountedSize(i))}、左 ${i.x} mm、上 ${i.y} mm。Enterで選択、矢印キーで移動、Deleteで外す`;
+function wallArtworkStyle(i) {
+  const {w, h} = wallMountedSize(i);
+  const {top, bottom, side, color} = i.mount ?? wallDefaultMount;
+  return `--x:${i.x};--y:${i.y};--w:${w};--h:${h};--top:${top};--bottom:${bottom};--side:${side};--mount-color:${color}`;
+}
+
+function wallRenderMountControls() {
+  const {i} = wallLocate(wallPlanner.selectedItem);
+  $("#exhibitionMount").hidden = !i;
+  $("#exhibitionMountHint").hidden = Boolean(i);
+  if (!i) return;
+  const mount = i.mount ?? wallDefaultMount;
+  const moving = wallPlanner.pending?.item === i.id;
+  $("#exhibitionMountTitle").textContent = wallArtworkTitle(i);
+  for (const input of all("[data-mount-field]")) input.value = mount[wallMountFields[input.dataset.mountField]];
+  $("#exhibitionPaperSize").textContent = wallFormatSize(i);
+  $("#exhibitionMountedSize").textContent = wallFormatSize(wallMountedSize(i));
+  $("#exhibitionMoveArtwork").textContent = moving ? "移動を取り消す" : "移動先を選ぶ";
+  $("#exhibitionMountStatus").textContent = moving ? "移動先の壁面を選んでください。" : "";
+}
+
+function wallSelectItem(id) {
+  $("#exhibitionWallLayout").querySelector('.wall-art[aria-pressed="true"]')?.setAttribute("aria-pressed", "false");
+  wallPlanner.selectedItem = id;
+  if (id) $(`[data-design-item="${id}"]`)?.setAttribute("aria-pressed", "true");
+  wallRenderMountControls();
+}
+
+function wallEditMount(input) {
+  const {w, i} = wallLocate(wallPlanner.selectedItem);
+  if (!i) return;
+  const field = wallMountFields[input.dataset.mountField];
+  const value = field === "color" ? input.value : input.valueAsNumber;
+  const previous = i.mount ?? wallDefaultMount;
+  let message = "";
+  if (field !== "color" && !wallInt(value, 0, Number.MAX_SAFE_INTEGER)) {
+    message = "余分の寸法を 0 以上の整数（mm）で入力してください。";
+  } else if (value !== previous[field]) {
+    const mount = {...previous, [field]: value};
+    // Keep the paper in place when the new mount still fits at that position.
+    const pos = wallPosition(w, {...i, mount}, i.x + previous.side - mount.side, i.y + previous.top - mount.top);
+    if (pos) {
+      Object.assign(i, pos, {mount});
+      wallPlanner.dirty = true;
+      const button = $(`[data-design-item="${i.id}"]`);
+      if (button) {
+        button.setAttribute("style", wallArtworkStyle(i));
+        button.title = wallArtworkLabel(i);
+        button.setAttribute("aria-label", button.title);
+      }
+    } else {
+      message = "表具込みの寸法が壁より大きくなります。余分の寸法を小さくしてください。";
+    }
+  }
+  wallRenderMountControls();
+  if (message) $("#exhibitionMountStatus").textContent = message;
+}
+
 function wallPlace(w, payload, x, y) {
-  const old=wallLocate(payload.item), work=wallWork(payload.work), size=old.i || wallSize(work);
-  if (!size) throw new Error("この作品は寸法を確認できません。");
+  const old=wallLocate(payload.item), work=wallWork(payload.work), paper=old.i || wallSize(work);
+  if (!paper) throw new Error("この作品は寸法を確認できません。");
   if (!old.i && wallPlanner.plan.walls.reduce((n,w)=>n+w.items.length,0)>=250) throw new Error("作品は250点まで配置できます。");
-  const pos=wallPosition(w,size,x-size.w/2,y-size.h/2);
+  const size = wallMountedSize(paper);
+  const pos=wallPosition(w,paper,x-size.w/2,y-size.h/2);
   if (!pos) throw new Error("作品がこの壁に収まりません。");
-  const item={id:old.i?.id || wallUuid(),work:old.i?.work || work.id,w:size.w,h:size.h,...pos};
+  const item = {...(old.i || {id: wallUuid(), work: work.id, ...paper}), ...pos};
   if(old.w) old.w.items=old.w.items.filter((i)=>i.id!==item.id);
   w.items.push(item); return item;
 }
@@ -164,16 +245,18 @@ function wallStatus(msg) { $("#exhibitionStatus").textContent=msg; }
 function wallCanvas(canvas,payload,event) {
   const w=wallFind(canvas.dataset.designWall);
   if (!w) return;
-  wallSelect(w.id);
   const rect=canvas.getBoundingClientRect();
   const i=wallPlace(w,payload,event?(event.clientX-rect.left)/rect.width*w.width:w.width/2,
     event?(event.clientY-rect.top)/rect.height*w.height:w.height/2);
+  wallSelect(w.id);
+  wallPlanner.selectedItem = i.id;
   wallPlanner.pending=null; wallPlanner.dirty=true; wallRenderBoards(); wallRenderSources();
   $(('[data-design-item="'+i.id+'"]'))?.focus({preventScroll:true});
   wallStatus(w.name+"に配置しました。");
 }
 function wallRenderBoards() {
   if (wallDrag) return;
+  if (wallPlanner.pending?.item && !wallLocate(wallPlanner.pending.item).i) wallPlanner.pending = null;
   wallEnsureLinkedWorks();
   const host=$("#exhibitionWalls"), left=host.scrollLeft, top=host.scrollTop;
   const layout = $("#exhibitionWallLayout");
@@ -184,14 +267,15 @@ function wallRenderBoards() {
       <button type="button" class="wall-move" data-wall-move aria-label="${moveLabel}" aria-describedby="exhibitionMoveHint" title="${moveLabel}">⠿ ${escape(w.name)}</button>`+
       '<div class="wall-canvas" tabindex="0" role="region" aria-label="'+escape(w.name)+'" data-design-wall="'+w.id+'">'+
       w.items.map((i)=>{
-        const work=wallWork(i.work), title=work?titleOf(work):i.work;
-        const msg=title+"、左 "+i.x+" mm、上 "+i.y+" mm。矢印キーで移動、Deleteで外す";
-        return '<button type="button" class="wall-art" draggable="true" data-design-item="'+i.id+'" aria-label="'+escape(msg)+'" title="'+escape(msg)+
-          '" style="--x:'+i.x+';--y:'+i.y+';--w:'+i.w+';--h:'+i.h+'">'+(wallPhoto(work,true)||escape(title))+'</button>';
+        const msg = escape(wallArtworkLabel(i));
+        return `<button type="button" class="wall-art" draggable="true" data-design-item="${i.id}"
+          aria-pressed="${i.id === wallPlanner.selectedItem}" aria-label="${msg}" title="${msg}" style="${wallArtworkStyle(i)}">
+          <span class="wall-paper">${wallPhoto(wallWork(i.work), true) || escape(wallArtworkTitle(i))}</span></button>`;
       }).join("")+'</div><p class="hint">'+number.format(w.width)+' × '+number.format(w.height)+' mm · '+w.items.length+'点</p></section>';
   }).join("");
   wallLayoutExtent();
   wallRenderControls();
+  wallRenderMountControls();
   host.scrollLeft=left; host.scrollTop=top;
 }
 function wallRenderSources() {
@@ -228,6 +312,7 @@ function wallOpen(plan) {
   wallPlanner.plan = structuredClone(plan);
   wallInitializePositions(wallPlanner.plan);
   wallPlanner.selectedWall = "";
+  wallPlanner.selectedItem = "";
   wallPlanner.pending = null;
   wallPlanner.dirty = false;
   renderExhibition();
@@ -300,6 +385,7 @@ async function wallRefreshCloud() {
     const d=await fetchJSON(new URL("./exhibition-designs",catalogAPI));
     wallPlanner.online=Array.isArray(d.designs); wallPlanner.cloud=wallPlanner.online?d.designs.filter(wallValidate):[];
     wallPlanner.remoteLayout = d.wallCoordinates === true;
+    wallPlanner.remoteMounts = d.mountDimensions === true;
   } catch {wallPlanner.online=false;}
   finally {wallPlanner.checking=false; if(state.route==="exhibition")wallRenderSaved();}
 }
@@ -307,6 +393,9 @@ async function wallPublish(remove) {
   const p=structuredClone(wallPlanner.plan);
   if(!wallPlanner.online || (!remove && !wallValidate(p)))throw new Error("公開先または展示案を確認してください。");
   if (!remove && !wallPlanner.remoteLayout) throw new Error("公開先が壁の位置の保存に対応しているか確認してください。");
+  if (!remove && !wallPlanner.remoteMounts && p.walls.some((w) => w.items.some((i) => i.mount))) {
+    throw new Error("公開先が表具の保存に対応していません。展示案は下書きまたは JSON で保存できます。");
+  }
   if(!confirm(remove?"この展示案の公開を取り消しますか？":"公開版の利用者全員に、この展示案の名前と作品配置を見せますか？"))return;
   let key=wallOwnerKey(p.id);
   if(!key && !remove) {
@@ -394,17 +483,30 @@ function bindExhibition() {
  panel.addEventListener("input",(e)=>{
    if(e.target.id==="exhibitionName"){wallPlanner.plan.name=e.target.value;wallPlanner.dirty=true;}
    if(e.target.id==="exhibitionZoom"){wallPlanner.zoom=e.target.valueAsNumber;$("#exhibitionWalls").style.setProperty("--wall-scale",wallPlanner.zoom/1000+"px");}
+   const field = e.target.dataset.mountField;
+   if (field === "left" || field === "right") {
+     const other = field === "left" ? "right" : "left";
+     $(`[data-mount-field="${other}"]`).value = e.target.value;
+   }
  });
  panel.addEventListener("click",async(e)=>{
    const b=e.target.closest("button"), c=e.target.closest("[data-design-wall]");
    try {
-    if(b?.dataset.designWork){wallPlanner.pending=wallPlanner.pending?.work===b.dataset.designWork?null:{work:b.dataset.designWork};wallRenderSources();
+    if(b?.dataset.designWork){wallPlanner.pending=wallPlanner.pending?.work===b.dataset.designWork?null:{work:b.dataset.designWork};wallRenderSources();wallRenderMountControls();
       $(('[data-design-work="'+b.dataset.designWork+'"]'))?.focus({preventScroll:true});wallStatus(wallPlanner.pending?"配置先をタップ、または壁にフォーカスしてEnter。":"");}
     else if(b?.hasAttribute("data-wall-move"))wallSelect(b.closest("[data-design-card]").dataset.designCard);
     else if(c && wallPlanner.pending){wallCanvas(c,wallPlanner.pending,e.detail?e:null);}
-    else if(b?.dataset.designItem && !e.detail) return;
-    else if(b?.dataset.designItem && matchMedia("(pointer:coarse)").matches){wallPlanner.pending={item:b.dataset.designItem};wallStatus("移動先の壁をタップしてください。");}
-    else if(b?.id==="exhibitionAddWall"){
+    else if(b?.dataset.designItem){
+      wallSelect(c.dataset.designWall);
+      wallSelectItem(b.dataset.designItem);
+    } else if(b?.id==="exhibitionMoveArtwork"){
+      const {i} = wallLocate(wallPlanner.selectedItem);
+      if (!i) return;
+      const moving = wallPlanner.pending?.item === i.id;
+      wallPlanner.pending = moving ? null : {item: i.id};
+      wallRenderSources();
+      wallRenderMountControls();
+    } else if(b?.id==="exhibitionAddWall"){
       if(wallPlanner.plan.walls.length>=24)throw new Error("壁は24面までです。");
       const w=wallNew(wallPlanner.plan.walls.length+1);
       wallPlanner.plan.walls.push(w);
@@ -427,13 +529,17 @@ function bindExhibition() {
     else if(b?.id==="exhibitionUpload")$("#exhibitionFile").click();
     else if(["exhibitionPublish","exhibitionUnpublish"].includes(b?.id)){
       b.disabled=true;try{await wallPublish(b.id==="exhibitionUnpublish");}finally{b.disabled=false;wallRenderSaved();}
-    } else if(c)wallSelect(c.dataset.designWall);
+    } else if(c){
+      wallSelect(c.dataset.designWall);
+      wallSelectItem("");
+    }
    }catch(error){wallStatus(error.message);}
  });
  panel.addEventListener("change",async(e)=>{
    const a=e.target;
    try {
-     if(a.id==="exhibitionSource"){wallPlanner.source=a.value;wallPlanner.pending=null;wallRenderSources();return;}
+     if(a.dataset.mountField){wallEditMount(a);return;}
+     if(a.id==="exhibitionSource"){wallPlanner.source=a.value;wallPlanner.pending=null;wallRenderSources();wallRenderMountControls();return;}
      if(a.id==="exhibitionWallSelect"){
        wallSelect(a.value);
        $(`[data-design-card="${a.value}"] [data-wall-move]`)?.scrollIntoView({block: "nearest", inline: "nearest"});
@@ -457,7 +563,10 @@ function bindExhibition() {
        const card=$(`[data-design-card="${w.id}"]`);
        const v=key==="name"?a.value.trim():a.valueAsNumber;
        if(key==="name"?!wallName(v,60):!wallInt(v,100,key==="width"?30000:15000)||
-          w.items.some((i)=>key==="width"?i.x+i.w>v:i.y+i.h>v)){
+          w.items.some((i)=>{
+            const size = wallMountedSize(i);
+            return key==="width"?i.x+size.w>v:i.y+size.h>v;
+          })){
          a.value=w[key];throw new Error("寸法を確認してください。はみ出す作品がある場合は先に移動してください。");}
        w[key]=v; wallPlanner.dirty=true;
        if(key==="name"){
@@ -492,7 +601,9 @@ function bindExhibition() {
    const id=e.target.dataset.designItem, {w,i}=wallLocate(id);
    if(!i||!["Delete","Backspace","ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(e.key))return;
    e.preventDefault();const step=e.shiftKey?100:10;
-   if(["Delete","Backspace"].includes(e.key)){w.items=w.items.filter((x)=>x!==i);wallPlanner.dirty=true;wallRenderBoards();
+   if(["Delete","Backspace"].includes(e.key)){
+    if (wallPlanner.selectedItem === id) wallPlanner.selectedItem = "";
+    w.items=w.items.filter((x)=>x!==i);wallPlanner.dirty=true;wallRenderBoards();
     $(('[data-design-wall="'+w.id+'"]'))?.focus({preventScroll:true});}
    else {Object.assign(i,wallPosition(w,i,i.x+({ArrowLeft:-step,ArrowRight:step}[e.key]||0),i.y+({ArrowUp:-step,ArrowDown:step}[e.key]||0)));
      wallPlanner.dirty=true;wallRenderBoards();$(('[data-design-item="'+id+'"]'))?.focus({preventScroll:true});}
