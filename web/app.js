@@ -26,6 +26,7 @@ const featured = ["137620165000", "201880001000", "114240001000", "116030001000"
 const pageSize = 32;
 const filterFields = ["search", "sort", "scope", "yearFrom", "yearTo", "tagQuery", "artistFilter"];
 const galleryRoutes = ["gallery", "shortlist", "quarantine"];
+const catalogRoutes = [...galleryRoutes, "compare", "timeline", "relations", "lists", "exhibition"];
 const mainTags = ["動物", "人物", "風景", "植物", "仏教", "建築", "文様", "道具", "芸能", "京都",
   "写生", "模写", "図案", "墨画", "屏風"];
 const blankNote = {shortlisted: false, tags: [], note: ""};
@@ -35,7 +36,6 @@ const state = {
   route: "", works: [], byId: new Map(), notes: {}, compare: [], relations: [], lists: [],
   category: "すべて", shown: pageSize, detailId: "", scale: null, viewerScale: 1, viewerWork: null,
   focus: "", relationDraft: {}, showMargins: false, queue: Promise.resolve(),
-  galleryView: "gallery", gallerySettings: {},
   selectedTags: new Map(), tagOptions: new Map(), tagSearch: null,
   quarantine: null, quarantineById: new Map(), quarantineCount: 0, quarantinePending: null, quarantineError: "",
 };
@@ -59,6 +59,7 @@ const tagsOf = (work) => work.groups.map((group) =>
 const browseTag = (tag) => `<button type="button" class="tag" data-browse-tag="${escape(tag)}"
   aria-label="${escape(tag)}のタグで探す">${escape(tag)}</button>`;
 const routeURL = () => location.hash.slice(1).split("?")[0] || "gallery";
+const catalogRoute = () => catalogRoutes.includes(routeURL()) ? routeURL() : "gallery";
 
 const shareableViews = ["gallery", "timeline"];
 const publicTagLabels = new Map();
@@ -147,7 +148,7 @@ function searchLink(route) {
 function syncSearchLink(replace = false) {
   const url = searchLink(state.route);
   if (url && url.href !== location.href) {
-    history[replace ? "replaceState" : "pushState"](null, "", url.href);
+    updateViewURL(url.href, replace);
   }
 }
 
@@ -697,13 +698,27 @@ function fitViewer() {
   zoomViewer(Math.min(1, (pan.clientWidth - 14) / (right - left), (pan.clientHeight - 14) / (bottom - top)));
 }
 
-function openViewer(id) {
+let viewerRestore;
+
+function initializeViewerImage() {
+  // A cached image can already be complete when opened and still dispatch load afterward.
+  if (!$("#viewer").open || $("#zoomReadout").textContent) return;
+  if (viewerRestore?.scale != null) {
+    zoomViewer(viewerRestore.scale);
+    $("#viewerPan").scrollTo(...viewerRestore.pan);
+  } else fitViewer();
+  viewerRestore = null;
+  rememberView();
+}
+
+function openViewer(id, view) {
   const work = visibleWork(id);
   if (!work?.image) return;
   state.viewerWork = work;
   const image = $("#viewerImage");
   $("#viewerViewport").removeAttribute("style");
-  $("#viewerMargins").checked = false;
+  viewerRestore = view;
+  $("#viewerMargins").checked = Boolean(view?.margins);
   $("#viewerMarginOption").hidden = !cropBounds(work);
   image.alt = titleOf(work);
   $("#viewerTitle").textContent = titleOf(work);
@@ -711,7 +726,7 @@ function openViewer(id) {
   $("#zoomReadout").textContent = "";
   if (!$("#viewer").open) $("#viewer").showModal();
   image.src = work.image;
-  if (image.complete) fitViewer();
+  if (image.complete && image.naturalWidth) initializeViewerImage();
 }
 
 // Shared dimension layouts for the gallery, timeline, and comparison views.
@@ -1312,9 +1327,8 @@ function renderRelations() {
   showNetwork(focused);
 }
 
-function renderRoute() {
-  const next = routeURL();
-  const route = [...galleryRoutes, "compare", "timeline", "relations", "lists", "exhibition"].includes(next) ? next : "gallery";
+function renderRoute(view) {
+  const route = catalogRoute();
   const previousRoute = state.route;
   if (route !== previousRoute) {
     if (state.route === "relations") {
@@ -1322,26 +1336,24 @@ function renderRoute() {
       networkView?.destroy();
     }
     if (state.route === "timeline") timelineObserver?.disconnect();
-    window.scrollTo(0, 0);
   }
-  if (galleryRoutes.includes(route) && route !== state.galleryView) {
-    state.gallerySettings[state.galleryView] = {
-      ...Object.fromEntries(filterFields.map((id) => [id, $(`#${id}`).value])),
-      category: state.category, shown: state.shown, imagesOnly: $("#imagesOnly").checked,
-      tags: state.selectedTags, tagsOpen: !$("#tagFilters").hidden,
-    };
-    const settings = state.gallerySettings[route] || {sort: "recommended", category: "すべて", shown: pageSize};
+  if (galleryRoutes.includes(route)) {
+    $("#galleryGrid").replaceChildren();
     selectScopes(route === "quarantine");
-    for (const id of filterFields) $(`#${id}`).value = settings[id] || "";
-    $("#imagesOnly").checked = Boolean(settings.imagesOnly);
-    state.category = settings.category;
-    state.shown = settings.shown;
-    state.selectedTags = settings.tags || new Map();
-    showTagFilters(Boolean(settings.tagsOpen));
-    state.galleryView = route;
+    restoreGalleryView(route, view?.gallery);
   }
+  if (view?.timeline) {
+    const {opened, collapsed, tags, ...settings} = view.timeline;
+    Object.assign(timeline, settings, {opened: new Map(structuredClone(opened)),
+      collapsed: new Set(collapsed), selectedTags: new Map(tags)});
+    $("#chronoTagQuery").value = view.tagQuery;
+    showTagFilters(view.tagsOpen, "chrono");
+    timelineIndex = null;
+  }
+  if (view?.list) Object.assign(listView, view.list);
+  if (view?.route === "compare") state.scale = view.scale;
   state.route = route;
-  restoreSearchLink(route);
+  if (!view) restoreSearchLink(route);
   $("#copySearchLink-gallery").hidden = route !== "gallery";
   const panel = galleryRoutes.includes(route) ? "gallery" : route;
   for (const element of all(".panel")) element.hidden = element.id !== panel + "Panel";
@@ -1357,13 +1369,14 @@ function renderRoute() {
       clearGalleryFilters();
       state.selectedTags.set(tagKey(tag), tag);
       showTagFilters(true);
-      applyFilters();
-      $("#tagFiltersToggle").focus();
+      syncSearchLink(true);
+      resetDimensionOrder(`gallery:${route}`);
+      renderGallery();
+      $("#tagFiltersToggle").focus({preventScroll: true});
     } else renderGallery();
   }
   if (panel === "compare") renderCompare();
-  if (panel === "timeline") renderTimeline();
-  if (shareableViews.includes(route) && !location.hash.includes("?")) syncSearchLink(true);
+  if (panel === "timeline") renderTimeline(false);
   if (panel === "relations") renderRelations();
   if (panel === "exhibition") renderExhibition();
   if (panel === "lists") {
@@ -1388,10 +1401,13 @@ function clearGalleryFilters() {
 }
 
 function handleClick(event) {
-  if (event.target.closest("a[data-catalog-filter]") && !event.defaultPrevented && event.button === 0 &&
+  const link = event.target.closest('a[href^="#"]');
+  const fragment = link?.getAttribute("href").slice(1);
+  if (catalogRoutes.includes(fragment?.split("?")[0]) && !link.target && !event.defaultPrevented && event.button === 0 &&
       !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
-    if ($("#detailDialog").open) $("#detailDialog").close();
-    return; // Let the real link navigate, preserving browser URL/history and new-tab behavior.
+    event.preventDefault();
+    navigateView(fragment);
+    return;
   }
   const button = event.target.closest("button");
   if (!button || button.disabled) return;
@@ -1400,8 +1416,8 @@ function handleClick(event) {
   if (action.detail) openDetail(action.detail);
   if (action.viewer) openViewer(action.viewer);
   if (action.browseTag) {
-    $("#detailDialog").close();
     if (state.route === "timeline") {
+      $("#detailDialog").close();
       timeline.selectedTags = new Map([[tagKey(action.browseTag), action.browseTag]]);
       $("#chronoTagQuery").value = "";
       showTagFilters(true, "chrono");
@@ -1412,8 +1428,7 @@ function handleClick(event) {
     }
     const route = state.route === "quarantine" ? "quarantine" : "gallery";
     state.tagSearch = {route, tag: action.browseTag};
-    if (routeURL() === route) renderRoute();
-    else location.hash = route;
+    navigateView(route, false);
   }
   if (action.selectTag) {
     const group = button.parentElement;
@@ -1455,18 +1470,19 @@ function handleClick(event) {
   if (action.linkFrom) {
     gatherRelationDraft();
     state.relationDraft.origin = workLabel(state.byId.get(action.linkFrom));
-    $("#detailDialog").close();
-    if (routeURL() === "relations") renderRelations();
-    else location.hash = "relations";
+    if (state.route === "relations") {
+      $("#detailDialog").close();
+      renderRelations();
+    } else navigateView("relations", false);
   }
   if (action.chronoWork) {
     const work = state.byId.get(action.chronoWork);
-    $("#detailDialog").close();
+    if (state.route === "timeline") $("#detailDialog").close();
     gotoTimelineYear(work.first_year, work);
     if (state.route === "timeline") syncSearchLink();
   }
   if (action.graphFocus) {
-    if ($("#detailDialog").open) $("#detailDialog").close();
+    if (state.route === "relations" && $("#detailDialog").open) $("#detailDialog").close();
     networkFocus(action.graphFocus, button.hasAttribute("data-graph-editor"));
     $("#graphQuery")?.focus({preventScroll: true});
   }
@@ -1671,14 +1687,14 @@ function bindEvents() {
   });
   $("#closeDetail").addEventListener("click", () => $("#detailDialog").close());
   $("#closeViewer").addEventListener("click", () => $("#viewer").close());
-  $("#viewerImage").addEventListener("load", fitViewer);
+  $("#viewerImage").addEventListener("load", initializeViewerImage);
   $("#viewerImage").addEventListener("error", () => toast("画像を読み込めません。"));
   $("#viewerMargins").addEventListener("change", fitViewer);
   $("#fitImage").addEventListener("click", fitViewer);
   $("#actualImage").addEventListener("click", () => zoomViewer(1));
   $("#zoomIn").addEventListener("click", () => zoomViewer(state.viewerScale * 1.25));
   $("#zoomOut").addEventListener("click", () => zoomViewer(state.viewerScale / 1.25));
-  window.addEventListener("hashchange", renderRoute);
+  bindViewHistory();
 }
 
 function prepareWorks(works) {
@@ -1725,7 +1741,7 @@ async function initialize() {
   $("#appMessage").hidden = true;
   updateCounts();
   bindEvents();
-  renderRoute();
+  activateView();
 }
 
 initialize().catch((error) => {
