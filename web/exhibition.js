@@ -1,5 +1,5 @@
 "use strict";
-const wallPlanner = {plan:null, saved:[], zoom:100, selectedWall:"", source:"candidates", pending:null, dirty:false, cloud:[], online:false, remoteLayout:false, checking:false};
+const wallPlanner = {plan:null, saved:[], zoom:100, selectedWall:"", source:"candidates", pending:null, dirty:false, cloud:[], online:false, remoteLayout:false, checking:false, exporting:false};
 const wallLayoutLimit = 1000000;
 const wallGrid = 100;
 const wallArrows = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1]};
@@ -74,6 +74,7 @@ function wallSelect(id) {
   const layout = $("#exhibitionWallLayout");
   layout.querySelector(".is-selected")?.classList.remove("is-selected");
   layout.querySelector(`[data-design-card="${id}"]`)?.classList.add("is-selected");
+  wallRenderArtworkExportControls();
 }
 
 function wallRenderControls() {
@@ -241,6 +242,57 @@ function wallExport() {
   setTimeout(()=>URL.revokeObjectURL(url),30000);
   wallStatus("展示案を書き出しました。関係者にファイルを直接渡せます。");
 }
+
+function wallRenderArtworkExportControls() {
+  const selectedHasWorks = Boolean(wallFind(wallPlanner.selectedWall)?.items.length);
+  const planHasWorks = wallPlanner.plan.walls.some((wall) => wall.items.length);
+  for (const button of all("[data-exhibition-export]")) {
+    const hasWorks = button.dataset.exhibitionExport === "wall" ? selectedHasWorks : planHasWorks;
+    button.disabled = wallPlanner.exporting || !hasWorks;
+  }
+}
+
+async function wallExportArtworkList(button) {
+  if (wallPlanner.exporting) return;
+  const plan = wallPlanner.plan;
+  const selected = wallFind(wallPlanner.selectedWall);
+  const singleWall = button.dataset.exhibitionExport === "wall";
+  if (singleWall && !selected) return;
+  const walls = singleWall ? [selected] : plan.walls;
+  const name = `${plan.name.trim() || "無題の展示案"} — ${singleWall ? selected.name : "全壁面"}`;
+  const placements = walls.flatMap((wall) => [...wall.items].sort((a, b) => a.x - b.x || a.y - b.y)
+    .map((item) => ({id: item.work, wallName: wall.name})));
+  if (!placements.length) return;
+
+  const status = $("#exhibitionExportStatus");
+  const setStatus = (message) => {
+    status.hidden = false;
+    status.textContent = message;
+  };
+  wallPlanner.exporting = true;
+  wallRenderArtworkExportControls();
+  setStatus("書き出しの準備中です。");
+  try {
+    if (placements.some(({id}) => !wallWork(id))) await loadQuarantine();
+    const works = placements.map(({id, wallName}) => ({
+      ...(wallWork(id) || {id, title: "目録で資料が見つかりません"}), wallName,
+    }));
+    const result = await exportSavedList(button.dataset.format, name, works, setStatus);
+    setStatus(result);
+    toast(result);
+  } catch (error) {
+    const message = error.message || "作品リストを書き出せませんでした。";
+    setStatus(message);
+    toast(message);
+  } finally {
+    wallPlanner.exporting = false;
+    wallRenderArtworkExportControls();
+    if (state.route === "exhibition" && document.activeElement === document.body) {
+      button.focus({preventScroll: true});
+    }
+  }
+}
+
 async function wallRefreshCloud() {
   if(wallPlanner.checking)return;
   wallPlanner.checking=true;wallPlanner.checked=true;
@@ -371,6 +423,7 @@ function bindExhibition() {
       const saved=wallPlanner.saved.filter((p)=>p.id!==wallPlanner.plan.id);localStorage.setItem(wallStore(),JSON.stringify(saved));
       wallPlanner.saved=saved;wallPlanner.dirty=false;wallOpen(wallNewPlan());wallStatus("下書きを削除しました。");
     } else if(b?.id==="exhibitionDownload")wallExport();
+    else if(b?.dataset.exhibitionExport)await wallExportArtworkList(b);
     else if(b?.id==="exhibitionUpload")$("#exhibitionFile").click();
     else if(["exhibitionPublish","exhibitionUnpublish"].includes(b?.id)){
       b.disabled=true;try{await wallPublish(b.id==="exhibitionUnpublish");}finally{b.disabled=false;wallRenderSaved();}
