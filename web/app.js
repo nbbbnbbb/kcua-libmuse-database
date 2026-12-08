@@ -18,6 +18,7 @@ const scopes = {
   K: ["参考資料", "土佐派絵画資料"],
   N: ["参考資料", "望月家絵画資料"],
   east: ["日本・東洋画", "カテゴリ「日本・東洋画」"],
+  recovered: ["日本・東洋画", "全件照合で追加した日本・東洋絵画"],
 };
 const categories = ["すべて", "絵手本", "模本", "卒業制作", "日本・東洋画", "参考資料"];
 const featured = ["137620165000", "201880001000", "114240001000", "116030001000",
@@ -610,6 +611,8 @@ function openDetail(id) {
   const note = noteOf(id);
   const fields = [
     ["資料番号", work.id], ["制作年", dateOf(work)], ["コレクション・属性", work.scopes.map((scope) => scopes[scope][1]).join("、")],
+    ["資料館カテゴリ", work.source_categories?.join("、")],
+    ["収録根拠", work.coverage_reason],
     ["資料の属性", work.attribute], ["法量", display(work.size_label, "法量の記載なし")],
     ["形態・員数", work.form], ["技法", work.technique], ["材質", work.material],
     ["備考", work.remark], ["受入", work.acquisition],

@@ -350,21 +350,28 @@ def load_image(url):
         return None, f"{url}: {error}"
 
 
-def download_images(skip_prior_missing=False):
+def download_images(skip_prior_missing=False, only_ids=None):
     (DATA / "images").mkdir(exist_ok=True)
     failure_file = DATA / "image-errors.txt"
     with closing(connect()) as db, db:
         records = [json.loads(row[0]) for row in db.execute("SELECT document FROM works")]
         known = {url for url, file, size in db.execute("SELECT url, file, bytes FROM images")
                  if (DATA / "images" / file).is_file() and (DATA / "images" / file).stat().st_size == size}
-        urls = list(dict.fromkeys(r["image_url"] for r in records if r["image_url"] and r["image_url"] not in known))
+        urls = list(dict.fromkeys(
+            r["image_url"] for r in records if r["image_url"] and r["image_url"] not in known
+            and (only_ids is None or r["id"] in only_ids)
+        ))
         failures = []
-        if skip_prior_missing and failure_file.is_file():
-            previous = {line.partition(": ")[0]: line
-                        for line in failure_file.read_text(encoding="utf-8").splitlines()
-                        if "HTTP Error 404" in line}
-            failures = [previous[url] for url in urls if url in previous]
-            urls = [url for url in urls if url not in previous]
+        if failure_file.is_file():
+            previous = {line.partition(": ")[0]: line for line in failure_file.read_text(encoding="utf-8").splitlines()}
+            if only_ids is not None:
+                selected_urls = set(urls)
+                failures.extend(line for url, line in previous.items() if url not in selected_urls)
+            if skip_prior_missing:
+                missing = {url for url, line in previous.items() if "HTTP Error 404" in line}
+                failures.extend(previous[url] for url in urls if url in missing)
+                urls = [url for url in urls if url not in missing]
+        retained = len(failures)
         print(f"公開画像の保存: {len(urls):,} ファイル、既存 {len(known):,}", flush=True)
         with ThreadPoolExecutor(max_workers=4) as pool:
             for index, (row, error) in enumerate(pool.map(load_image, urls), 1):
@@ -378,7 +385,7 @@ def download_images(skip_prior_missing=False):
                 if index % 100 == 0 or index == len(urls):
                     print(f"{index:,} / {len(urls):,} 処理済み、失敗 {len(failures):,}", flush=True)
         failure_file.write_text("\n".join(failures), encoding="utf-8")
-        return len(failures)
+        return len(failures) - retained
 
 
 def content_extent(projection):
@@ -479,8 +486,17 @@ def main():
     modes.add_argument("--supplements", action="store_true", help="既存の目録に日本・東洋画と関連資料を追加")
     modes.add_argument("--index-margins", action="store_true", help="保存済み画像の余白だけを調査")
     modes.add_argument("--local-images", type=Path, help="資料番号をファイル名にした画像が入ったフォルダ")
+    parser.add_argument("--image-accessions", type=Path, help="--images-only の対象資料番号（1行1件）")
     parser.add_argument("--credit", default="ローカルから追加", help="追加画像の出典")
     args = parser.parse_args()
+    accessions = None
+    if args.image_accessions:
+        if not args.images_only:
+            parser.error("--image-accessions には --images-only を指定してください。")
+        lines = args.image_accessions.read_text(encoding="utf-8-sig").splitlines()
+        accessions = {line.split("#", 1)[0].strip() for line in lines} - {""}
+        if not accessions or any(not re.fullmatch(r"[0-9]+", key) for key in accessions):
+            parser.error("資料番号を1行に1件記入してください。")
     DATA.mkdir(exist_ok=True)
     if args.index_margins or args.local_images:
         if args.local_images:
@@ -497,10 +513,19 @@ def main():
         before = len(records)
         selection = SUPPLEMENTS if args.supplements else SCOPES | SUPPLEMENTS
         records, counts = collect(selection, records, counts)
+        if not args.supplements and (DATA / "catalog.sqlite3").is_file():
+            with closing(connect()) as db:
+                for key, document in db.execute("""
+                    SELECT id, document FROM works WHERE json_type(document, '$.coverage_reason') IS NOT NULL
+                """):
+                    prior = json.loads(document)
+                    if key in records:
+                        prior["scopes"] = list(dict.fromkeys(records[key]["scopes"] + prior["scopes"]))
+                    records[key] = prior
         store_catalog(records, counts)
         print(f"資料番号で統合: {len(records):,} 件（追加 {len(records) - before:,} 件）", flush=True)
     if not args.catalog_only:
-        failures = download_images(skip_prior_missing=args.supplements)
+        failures = download_images(skip_prior_missing=args.supplements, only_ids=accessions)
         index_margins()
         return 1 if failures else 0
     return 0
