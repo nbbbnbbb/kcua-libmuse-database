@@ -102,6 +102,7 @@
           </div>
         </div>
         <p class="hint" id="listSyncStatus" role="status"></p>
+        <p class="hint list-transfer-hint" id="listTransferHint" hidden>作品を別のリスト名へドラッグすると、移動・コピーを選べます。</p>
         <div class="list-workspace">
           <nav id="listNavigation" class="list-navigation" aria-label="保存したリスト" hidden></nav>
           <div id="listContent"></div>
@@ -252,6 +253,13 @@
         <label class="form-stack" id="listPickerLabel" hidden>保存先
           <select name="list" id="listPicker"></select>
         </label>
+        <label class="form-stack" id="listTransferModeLabel" hidden>操作
+          <select name="mode" id="listTransferMode" disabled>
+            <option value="copy">コピー（元のリストに残す）</option>
+            <option value="move">移動（元のリストから外す）</option>
+          </select>
+        </label>
+        <p class="hint" id="listTransferPermission" hidden>移動には元のリストの編集権限が必要です。</p>
         <label class="form-stack" id="listNameLabel">リスト名
           <input name="name" id="listName" maxlength="100" autocomplete="off">
         </label>

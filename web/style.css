@@ -529,6 +529,7 @@ button.network-picture { border: 0; background: #ecebe5; }
 .list-heading h1 { margin: 0; }
 .list-heading-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
 #listSyncStatus:not(:empty) { margin-bottom: .7rem; }
+.list-transfer-hint { margin-bottom: .7rem; }
 .list-workspace:has(.list-navigation:not([hidden])) {
   display: grid; grid-template-columns: minmax(10rem, 14rem) minmax(0, 1fr); gap: 1.25rem;
 }
@@ -536,6 +537,8 @@ button.network-picture { border: 0; background: #ecebe5; }
 .list-navigation button {
   display: flex; justify-content: space-between; align-items: center; gap: .55rem; text-align: left;
 }
+.list-navigation button.list-drop-target { border-style: dashed; }
+.list-navigation button.list-drop-hover { outline: 2px solid var(--accent); outline-offset: 1px; background: var(--field); }
 .list-navigation small { flex: none; color: var(--muted); }
 .list-navigation span, .list-summary h2, .list-work-info, #listDialogWork { overflow-wrap: anywhere; }
 .list-summary { display: flex; justify-content: space-between; align-items: start; flex-wrap: wrap; gap: .65rem; }
@@ -552,6 +555,7 @@ button.network-picture { border: 0; background: #ecebe5; }
   display: grid; grid-template-columns: 6.5rem minmax(0, 1fr) auto; align-items: center; gap: .75rem;
   padding: .55rem; border: 1px solid var(--line); border-radius: .45rem; background: var(--white);
 }
+.list-work[draggable="true"] { cursor: grab; }
 .list-thumbnail, button.list-thumbnail {
   display: grid; place-items: center; width: 100%; height: 5rem; border: 0; padding: .25rem;
   background: var(--field); border-radius: .25rem;
