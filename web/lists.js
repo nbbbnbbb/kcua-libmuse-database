@@ -2,6 +2,7 @@
 
 const listPageSize = 32;
 const listView = {id: "", shown: listPageSize, exportStatus: "", exporting: false, loaded: false, refresh: null};
+const listDragType = "application/x-kcua-list-work";
 
 function sharedListKeyName(id) {
   return `${reviewKey}:shared-list-key:${id}`;
@@ -23,6 +24,16 @@ async function requestSharedLists(url, method, body, createdListId) {
   const id = target || createdListId;
   endpoint.searchParams.set("id", id);
   if (work) endpoint.searchParams.set("work", work);
+  if (method === "PUT" && work) {
+    if (body) {
+      endpoint.searchParams.set("from", body.source);
+      endpoint.searchParams.set("mode", body.mode);
+    }
+    if (body?.mode !== "move") return fetchJSON(endpoint, method);
+    const key = sharedListKey(body.source);
+    if (!key) throw new Error("元の共有リストを編集する権限がありません。");
+    return fetchJSON(endpoint, method, undefined, {Authorization: `Bearer ${key}`});
+  }
   let key = sharedListKey(id);
   if (!key && method === "POST") {
     key = Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -103,13 +114,13 @@ function refreshLists() {
   return listView.refresh;
 }
 
-function listWorkMarkup(id, editable) {
+function listWorkMarkup(id, editable, transferable) {
   const work = visibleWork(id);
   const title = work ? titleOf(work) : "目録で資料が見つかりません";
   const image = work?.image ? `<button type="button" class="list-thumbnail" data-viewer="${id}"
     aria-label="${escape(title)}の画像を拡大">${imageMarkup(work)}</button>` :
     `<div class="list-thumbnail">${work ? imageMarkup(work) : '<span class="no-image">画像なし</span>'}</div>`;
-  return `<li class="list-work">
+  return `<li class="list-work"${transferable ? ` data-list-work="${id}" draggable="true"` : ""}>
     ${image}
     <div class="list-work-info">
       <h3>${work ? detailButton(work) : title}</h3>
@@ -118,6 +129,8 @@ function listWorkMarkup(id, editable) {
     </div>
     <div class="list-work-actions">
       ${work ? addToListButton(id) : ""}
+      ${transferable ? `<button type="button" class="quiet list-transfer" data-list-transfer="${id}" aria-haspopup="dialog"
+        aria-label="${escape(work ? title : id)}を別のリストに移動・コピー">移動・コピー</button>` : ""}
       ${editable ? `<button type="button" class="quiet" data-remove-list-work="${id}"
         aria-label="${escape(work ? title : id)}をこのリストから外す">外す</button>` : ""}
     </div>
@@ -137,6 +150,8 @@ function renderLists() {
       <span>${escape(name)}</span><small>${number.format(works.length)}件</small>
     </button>`).join("");
   const content = $("#listContent");
+  const transferable = Boolean(catalogAPI && state.lists.length > 1 && list?.works.length);
+  $("#listTransferHint").hidden = !transferable;
   if (!list) {
     content.innerHTML = catalogAPI && !listView.loaded ? "" :
       `<div class="empty">「${$("#newList").textContent}」からリストを作成できます。</div>`;
@@ -164,8 +179,8 @@ function renderLists() {
     ? '一部の資料を読み込めませんでした。 <button type="button" data-retry-list-works>再読み込み</button>'
     : "資料を読み込んでいます。"}</div>` : ""}
   ${list.works.length ? `<ul class="list-works">${list.works.slice(0, listView.shown)
-    .filter((id) => !pending || state.byId.has(id)).map((id) => listWorkMarkup(id, editable)).join("")}</ul>` :
-    `<div class="empty">${editable ? `各画面の「${catalogAPI ? "共有リストに追加" : "リストに追加"}」から資料を保存できます。` : "この共有リストには資料がありません。"}</div>`}
+    .filter((id) => !pending || state.byId.has(id)).map((id) => listWorkMarkup(id, editable, transferable)).join("")}</ul>` :
+    `<div class="empty">各画面の「${catalogAPI ? "共有リストに追加" : "リストに追加"}」から資料を保存できます。</div>`}
   ${!pending && list.works.length > listView.shown
     ? '<button type="button" class="load-more" data-more-list-works>さらに表示</button>' : ""}`;
 }
@@ -177,36 +192,46 @@ function updateListDialog() {
   $("#listNameLabel").hidden = !naming;
   form.elements.name.disabled = !naming;
   form.elements.name.required = naming;
-  $("#saveList").textContent = form.dataset.rename ? "名前を保存" :
+  $("#saveList").textContent = form.dataset.source ? (form.elements.mode.value === "move" ? "移動" : "コピー") :
+    form.dataset.rename ? "名前を保存" :
     catalogAPI ? (form.dataset.work && !naming ? "追加" : "共有リストを保存") :
       form.dataset.work ? (naming ? "作成して追加" : "追加") : "作成";
 }
 
-async function openListDialog({work, list, create = false}) {
+async function openListDialog({work, list, create = false, source, destination}) {
   if (!work && !list && !create) return;
-  if (work && catalogAPI && !listView.loaded) await refreshLists();
+  if (work && catalogAPI && !source) await refreshLists();
   const dialog = $("#listDialog");
   if (dialog.open) return;
   const form = $("#listForm");
-  const editable = work ? state.lists.filter(({id}) => canEditList(id)) : [];
-  const selected = editable.find(({id}) => id === listView.id) || editable[0];
+  const destinations = work ? state.lists.filter(({id}) => id !== source) : [];
+  if (source && (!destinations.length || (destination && !destinations.some(({id}) => id === destination)))) return;
+  const selected = destinations.find(({id}) => id === (destination || listView.id)) || destinations[0];
   delete form.dataset.createdId;
   form.dataset.work = work?.id || "";
   form.dataset.rename = list?.id || "";
-  $("#listDialogTitle").textContent = work ? (catalogAPI ? "共有リストに追加" : "リストに追加") :
+  form.dataset.source = source || "";
+  $("#listDialogTitle").textContent = source ? "別の共有リストに移動・コピー" :
+    work ? (catalogAPI ? "共有リストに追加" : "リストに追加") :
     list ? "リスト名を変更" : (catalogAPI ? "共有リストを作成" : "新規リスト");
   $("#listDialogWork").hidden = !work;
   $("#listDialogWork").textContent = work ? `${titleOf(work)}（${work.id}）` : "";
-  $("#listPickerLabel").hidden = !editable.length;
+  $("#listPickerLabel").hidden = !destinations.length;
+  $("#listTransferModeLabel").hidden = !source;
+  form.elements.mode.disabled = !source;
+  form.elements.mode.value = "copy";
+  form.elements.mode.querySelector('[value="move"]').disabled = !source || !canEditList(source);
+  $("#listTransferPermission").hidden = !source || canEditList(source);
   $("#listDialogError").hidden = true;
   form.elements.name.value = list?.name || "";
   form.elements.list.innerHTML = work ? options([
-    ...editable.map(({id, name, works}) => [id, name + (works.includes(work.id) ? "（追加済み）" : "")]),
-    ["", catalogAPI ? "新しい共有リストを作成" : "新しいリストを作成"],
+    ...destinations.map(({id, name, works}) => [id, name + (works.includes(work.id) ? "（追加済み）" : "")]),
+    ...(!source ? [["", catalogAPI ? "新しい共有リストを作成" : "新しいリストを作成"]] : []),
   ], selected?.id || "") : "";
   updateListDialog();
   dialog.showModal();
-  if (form.elements.name.disabled) form.elements.list.focus();
+  if (destination && canEditList(source)) form.elements.mode.focus();
+  else if (form.elements.name.disabled) form.elements.list.focus();
   else form.elements.name.select();
 }
 
@@ -215,6 +240,8 @@ function saveListForm(event) {
   const form = event.currentTarget;
   const work = form.dataset.work;
   const rename = form.dataset.rename;
+  const source = form.dataset.source;
+  const transfer = source ? {source, mode: form.elements.mode.value} : undefined;
   const destination = work && form.elements.list.value;
   const nameInput = form.elements.name.disabled ? null : form.elements.name.value;
   const errorText = $("#listDialogError");
@@ -230,7 +257,7 @@ function saveListForm(event) {
       const alreadySaved = state.lists.find((list) => list.id === destination)?.works.includes(work);
       if (catalogAPI && !rename && !destination) form.dataset.createdId ||= crypto.randomUUID();
       const saved = rename ? await request(`/api/lists/${rename}`, "PUT", {name}) :
-        destination ? await request(`/api/lists/${destination}/works/${work}`, "PUT") :
+        destination ? await request(`/api/lists/${destination}/works/${work}`, "PUT", transfer) :
           await request("/api/lists", "POST", work ? {name, work} : {name}, form.dataset.createdId);
       state.lists = saved.lists;
       listView.loaded = true;
@@ -242,10 +269,15 @@ function saveListForm(event) {
       }
       if (state.route === "lists") {
         renderLists();
-        if (work) $(`[data-add-to-list="${work}"]`)?.focus({preventScroll: true});
+        if (source) {
+          const target = $(`[data-list-transfer="${work}"]`) || $(`[data-select-list="${listView.id}"]`);
+          target?.focus({preventScroll: true});
+        } else if (work) $(`[data-add-to-list="${work}"]`)?.focus({preventScroll: true});
         else $(`[data-select-list="${saved.id}"]`)?.focus();
       }
-      const feedback = work
+      const feedback = transfer
+        ? `「${savedList.name}」に${transfer.mode === "move" ? "移動しました。" : alreadySaved ? "追加済みです。" : "コピーしました。"}`
+        : work
         ? `「${savedList.name}」に${alreadySaved ? "追加済みです。" : "追加しました。"}`
         : rename ? "リスト名を変更しました。" : `「${savedList.name}」を作成しました。`;
       toast(feedback);
@@ -256,6 +288,64 @@ function saveListForm(event) {
       submit.disabled = false;
       $("#closeListDialog").disabled = false;
     }
+  });
+}
+
+function openListTransfer(work, source, destination) {
+  openListDialog({work: visibleWork(work) || {id: work, title: "目録で資料が見つかりません"}, source, destination});
+}
+
+function bindListTransfers() {
+  const panel = $("#listsPanel");
+  const navigation = $("#listNavigation");
+  let drag = null;
+  let highlighted = null;
+  const highlight = (target) => {
+    if (highlighted === target) return;
+    highlighted?.classList.remove("list-drop-hover");
+    highlighted = target;
+    highlighted?.classList.add("list-drop-hover");
+  };
+  const endDrag = () => {
+    drag = null;
+    highlight(null);
+    for (const target of navigation.querySelectorAll(".list-drop-target")) target.classList.remove("list-drop-target");
+  };
+  panel.addEventListener("dragstart", (event) => {
+    const row = event.target.closest("[data-list-work]");
+    if (!row || !event.dataTransfer) return;
+    const source = listView.id;
+    drag = {source, work: row.dataset.listWork};
+    event.dataTransfer.clearData();
+    event.dataTransfer.setData(listDragType, drag.work);
+    event.dataTransfer.effectAllowed = "copy";
+    for (const target of navigation.querySelectorAll("[data-select-list]")) {
+      target.classList.toggle("list-drop-target", target.dataset.selectList !== source);
+    }
+  });
+  document.addEventListener("dragend", () => { if (drag) endDrag(); });
+  const dropTarget = (event) => {
+    if (!drag || !event.dataTransfer?.types.includes(listDragType)) return null;
+    const target = event.target.closest("[data-select-list]");
+    return target && target.dataset.selectList !== drag.source ? target : null;
+  };
+  navigation.addEventListener("dragover", (event) => {
+    const target = dropTarget(event);
+    highlight(target);
+    if (!target) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+  });
+  navigation.addEventListener("dragleave", (event) => {
+    if (!navigation.contains(event.relatedTarget)) highlight(null);
+  });
+  navigation.addEventListener("drop", (event) => {
+    const target = dropTarget(event);
+    if (!target) return;
+    event.preventDefault();
+    const {work, source} = drag;
+    endDrag();
+    openListTransfer(work, source, target.dataset.selectList);
   });
 }
 
@@ -289,6 +379,7 @@ async function downloadActiveList(format, list) {
 function bindLists() {
   $("#listForm").addEventListener("submit", saveListForm);
   $("#listPicker").addEventListener("change", updateListDialog);
+  $("#listTransferMode").addEventListener("change", updateListDialog);
   $("#closeListDialog").addEventListener("click", () => $("#listDialog").close());
   $("#listDialog").addEventListener("cancel", (event) => {
     if ($("#saveList").disabled) event.preventDefault();
@@ -296,6 +387,7 @@ function bindLists() {
   $("#newList").addEventListener("click", () => openListDialog({create: true}));
   $("#refreshSharedLists").addEventListener("click", refreshLists);
   if (catalogAPI) {
+    bindListTransfers();
     $("#listsHeadingTitle").textContent = "共有リスト";
     $('[data-route="lists"] .list-nav-label').textContent = "共有リスト";
     $("#newList").textContent = "共有リストを作成";
@@ -328,6 +420,7 @@ function bindLists() {
       renderLists();
     }
     if (!list) return;
+    if (action.listTransfer) openListTransfer(action.listTransfer, list.id);
     if (action.listExport) downloadActiveList(action.listExport, list);
     if (!canEditList(list.id)) return;
     if (action.renameList !== undefined) openListDialog({list});
