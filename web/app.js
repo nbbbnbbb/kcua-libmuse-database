@@ -1327,6 +1327,11 @@ function renderRelations() {
   showNetwork(focused);
 }
 
+function updateDocumentTitle(route) {
+  const label = $(`[data-route="${route}"] .route-label`).textContent;
+  document.title = `${label}ー資料館データベース`;
+}
+
 function renderRoute(view) {
   const route = catalogRoute();
   const previousRoute = state.route;
@@ -1353,6 +1358,7 @@ function renderRoute(view) {
   if (view?.list) Object.assign(listView, view.list);
   if (view?.route === "compare") state.scale = view.scale;
   state.route = route;
+  updateDocumentTitle(route);
   if (!view) restoreSearchLink(route);
   $("#copySearchLink-gallery").hidden = route !== "gallery";
   const panel = galleryRoutes.includes(route) ? "gallery" : route;
@@ -1714,6 +1720,8 @@ function selectScopes(isolated) {
 async function initialize() {
   if (catalogAPI) {
     $("#editionLabel").textContent = "公開資料室";
+    $("#listsHeadingTitle").textContent = "共有リスト";
+    $('[data-route="lists"] .route-label').textContent = "共有リスト";
     $("#catalogSource").textContent = "出典　京都市立芸術大学芸術資料館";
     $("#quarantineNotice").textContent = "資料館の「日本・東洋画」に該当しなかった卒業・修了作品です。公開目録と掲載条件を確認できた画像を閲覧できます。";
     const exportLink = $("#reviewExport");
@@ -1721,6 +1729,7 @@ async function initialize() {
     exportLink.title = "このブラウザーの検討記録をJSONで書き出す";
     exportLink.addEventListener("click", exportBrowserReview);
   }
+  updateDocumentTitle(catalogRoute());
   const [catalog, review] = await Promise.all([loadCatalog("catalog"), request("/api/review"), restorePublicGalleryDisplay()]);
   state.works = prepareWorks(catalog.works);
   state.byId = new Map(state.works.map((work) => [work.id, work]));
