@@ -17,7 +17,8 @@ function galleryViewSnapshot() {
     category: state.category, shown: state.shown, tags: [...state.selectedTags],
     imagesOnly: $("#imagesOnly").checked, exhibitedOnly: $("#exhibitedOnly").checked, extraOpen: !$("#extraFilters").hidden,
     tagsOpen: !$("#tagFilters").hidden,
-    collapsed: [...collapsedGalleryGroups].filter((key) => key.startsWith(`${state.route}:`)),
+    folderMode: galleryDisplay.folderMode,
+    folderOverrides: [...galleryFolderOverrides].filter(([key]) => key.startsWith(`${state.route}:`)),
   };
 }
 
@@ -31,10 +32,14 @@ function restoreGalleryView(route, view) {
   $("#extraFilters").hidden = !view?.extraOpen;
   $("#moreFilters").setAttribute("aria-expanded", Boolean(view?.extraOpen));
   showTagFilters(Boolean(view?.tagsOpen));
-  for (const key of collapsedGalleryGroups) {
-    if (key.startsWith(`${route}:`)) collapsedGalleryGroups.delete(key);
+  for (const key of galleryFolderOverrides.keys()) {
+    if (key.startsWith(`${route}:`)) galleryFolderOverrides.delete(key);
   }
-  for (const key of view?.collapsed ?? []) collapsedGalleryGroups.add(key);
+  const overrides = view?.folderMode === galleryDisplay.folderMode ? view.folderOverrides
+    : (!view?.folderMode && galleryDisplay.folderMode === "open" ? (view?.collapsed ?? []).map(key => [key,false]) : []);
+  for (const [key,open] of overrides ?? []) {
+    if (typeof key === "string" && key.startsWith(`${route}:`) && typeof open === "boolean") galleryFolderOverrides.set(key,open);
+  }
 }
 
 function captureView() {
@@ -190,8 +195,9 @@ function bindViewHistory() {
   });
   document.addEventListener("toggle", (event) => {
     const group = event.target.dataset.galleryGroupKey;
-    if ((group && event.target.open === collapsedGalleryGroups.has(group)) ||
-        event.target.matches("#chronoUndated, [data-chrono-ranges]")) queueMicrotask(() => rememberView());
+    const changedFolder = group && event.target.dataset.galleryGroupMode === galleryDisplay.folderMode
+      && event.target.open !== (galleryFolderOverrides.get(group) ?? galleryFolderStartsOpen(event.target.dataset.level));
+    if (changedFolder || event.target.matches("#chronoUndated, [data-chrono-ranges]")) queueMicrotask(() => rememberView());
   }, true);
   document.addEventListener("close", () => rememberView(), true);
   const save = () => {
