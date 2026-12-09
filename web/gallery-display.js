@@ -451,11 +451,141 @@ function rememberGalleryGroupToggles(grid) {
   }
 }
 
+// These headings summarize catalog entries, not the current search results or official group names.
+const groupLabelCache = new WeakMap();
+const groupSubjectTags = [
+  "曼荼羅", "如来", "菩薩", "明王", "天部", "仏教", "文学・物語", "物語", "古画", "山水",
+  "花鳥", "草花", "樹木", "竹", "鳥", "魚", "昆虫", "馬", "動物", "人物", "風景", "植物",
+  "建築", "器物", "文様", "障壁画", "絵手本", "粉本", "模本", "模写", "写生", "素描", "運筆"
+];
+const groupTechniqueTags = ["写真", "木版", "拓本", "墨画", "膠彩", "鉛筆画", "木炭", "水彩", "素描"];
+const plainGroupText = (value) => String(value ?? "").normalize("NFKC").trim().replace(/\s+/g, " ");
+const genericGroupTitle = (title) => /^(?:|無題|不詳|題名不詳|作品名不詳|名称不詳|資料|図|素描|写生|画稿|習作|草稿|下絵|模本|写生帳|写生帖|冊子|画帖|その他)(?:[ 0-9]+)?$/.test(title);
+const groupTitleKey = (s) => plainGroupText(s).replace(/\s/g, "");
+const usefulGroupRemark = (s) => /^[^。\n]{3,34}(?:絵手本|絵画資料|粉本|模本|画稿|旧蔵資料|乾板)(?:\([^)]{1,15}\))?$/.test(s)
+  || /^[^。\n]{2,18}(?:旧蔵仏画粉本|卒業作品|卒業制作)$/.test(s);
+
+// A few broad or historically named subdivisions benefit from checked editorial wording.
+const groupReviewedLabels = {
+  "13001": ["土佐派絵画資料：花鳥・人物・物語の下絵と模本、書跡など", ["四季花鳥図下絵","柿本人麿像模本","列女傳","口宣案"]],
+  "13002": ["田村宗立旧蔵仏画粉本：曼荼羅、仏・菩薩・明王・高僧の図像など", ["曼荼羅","菩薩","不動明王","弘法大師"]],
+  "13002001": ["両界・理趣経の曼荼羅：尊位・種字・三昧耶形など", ["両界","理趣経","尊位","三昧耶形"]],
+  "13002002": ["請雨・金光明最勝王経・六字経・星の曼荼羅など", ["請雨","金光明最勝王経","六字経","星曼荼羅"]],
+  "13002003": ["阿字観本尊・光明真言字輪・宝珠の曼荼羅など", ["阿字観本尊","光明真言字輪","宝珠曼荼羅"]],
+  "13002004": ["観音・不動明王・毘沙門天・焔摩天の曼荼羅など", ["観音","不動安鎮","毘沙門天","焔摩天"]],
+  "13002005": ["釈迦の図像：十六善神・涅槃・三尊など", ["釈迦十六善神","釈迦涅槃","釈迦三尊"]],
+  "13762": ["画学校の絵手本：草花と果実（椿・菊・葡萄など）", ["椿","菊","葡萄"]],
+  "13762000": ["望月玉泉の草花の墨画：椿・蕨・桔梗など", ["椿図","蕨図","桔梗図"]],
+  "13762001": ["望月玉泉の草花・果実の着彩：藤袴・李・鷺草と蜻蛉など", ["藤袴図","李図","鷺草に蜻蛉図"]]
+};
+
+function collectionGroupSummary(id, level, records) {
+  const reviewed = groupReviewedLabels[id];
+  if (reviewed && reviewed[1].every(term => records.some(w => plainGroupText(w.title).includes(term)))) return reviewed[0];
+  const isRoot = (w) => w.id === id.padEnd(12, "0");
+  const root = records.find(isRoot);
+  const members = records.filter(w => !isRoot(w));
+  const children = members.length ? members : records;
+  const titleCounts = new Map(), remarkCounts = new Map(), artists = new Map(), tags = new Map(), forms = new Map();
+  const increment = (map,value) => {if (value) map.set(value,(map.get(value)||0)+1);};
+  for (const work of children) {
+    const title = plainGroupText(work.title);
+    if (!genericGroupTitle(title)) {
+      const k = groupTitleKey(title);
+      if (!titleCounts.has(k)) titleCounts.set(k,{title,count:0});
+      titleCounts.get(k).count++;
+    }
+    const remark = plainGroupText(work.remark).replace(/^\((.*)\)$/,"$1");
+    if (usefulGroupRemark(remark)) increment(remarkCounts,remark);
+    const artist = plainGroupText(work.artist);
+    if (!/(?:不詳|不明|未詳|無款|ほか|他$|[･・])/u.test(artist) && artist.length <= 20) increment(artists,artist);
+    for (const tag of new Set(work.catalog_tags || [])) increment(tags,plainGroupText(tag));
+    const form = plainGroupText(work.form).split("(")[0];
+    if (form && form !== "-") increment(forms,form);
+  }
+  const threshold = Math.max(2, Math.ceil(children.length * .52));
+  const rank = (m) => [...m.entries()].sort((a,b)=>b[1]-a[1] || a[0].localeCompare(b[0],"ja"));
+  const originals = [...titleCounts.values()].sort((a,b)=>b.count-a.count).map(x=>x.title);
+  const rankTags = (allow) => allow.map(t=>[t,tags.get(t)||0]).filter(x=>x[1] >= threshold)
+    .sort((a,b)=>b[1]-a[1] || allow.indexOf(a[0])-allow.indexOf(b[0])).map(x=>x[0]);
+  const mainTitle = plainGroupText(root?.title);
+  const officialHeading = !genericGroupTitle(mainTitle)
+    && (level === "parent" || /資料|絵手本|粉本|手本|図譜|帖|一式|記録/.test(mainTitle)) ? mainTitle : "";
+  const collectionRemark = rank(remarkCounts).find(([,n])=>n>=threshold)?.[0] || "";
+  const subject = rankTags(groupSubjectTags)[0] || "";
+  const technique = rankTags(groupTechniqueTags).find(t=>t!==subject) || "";
+  const commonArtist = rank(artists).find(([,n])=>n>=threshold)?.[0] || "";
+  const form = rank(forms).find(([,n])=>n>=threshold)?.[0] || "";
+  // If frequent titles share a real, repeated motif prefix, keep a complete source title
+  // as the example, rather than cutting Japanese words based on common characters.
+  const without = (headline) => originals.filter(t=>groupTitleKey(t)!==groupTitleKey(headline));
+  function sample(headline, count) {
+    const picked = [];
+    for (const value of without(headline)) {
+      if (value.length > 43) continue;
+      if (picked.some(title=>groupTitleKey(title).includes(groupTitleKey(value)) || groupTitleKey(value).includes(groupTitleKey(title)))) continue;
+      picked.push(value);
+      if (picked.length>=count) break;
+    }
+    return picked;
+  }
+  if (level === "parent") {
+    const main = officialHeading || collectionRemark || (originals.length===1 ? originals[0] : "");
+    if (main) {
+      const examples = sample(main,2);
+      const subjectOrTechnique = [subject,technique].filter(t=>t && !main.includes(t) && !examples.some(e=>e.includes(t)));
+      const detail = examples.length ? examples.join("・") + (without(main).length > examples.length ? "など" : "") : subjectOrTechnique.join("・");
+      return [main,detail].filter(Boolean).join("：");
+    }
+  }
+  if (children.length === 1 && !genericGroupTitle(plainGroupText(children[0].title))) {
+    return plainGroupText(children[0].title);
+  }
+  const sampleTitles = sample(officialHeading,2);
+  if (sampleTitles.length) {
+    const label = sampleTitles.join("・") + (without(officialHeading).length > sampleTitles.length ? "など" : "");
+    if (officialHeading) return officialHeading + "：" + label;
+    const qualifiers = [commonArtist,subject].filter(x=>x && !label.includes(x));
+    return [qualifiers.join("・"),label].filter(Boolean).join("：");
+  }
+  const description = [commonArtist, subject, technique, form].filter((x,i,a)=>x && !a.slice(0,i).some(y=>y.includes(x) || x.includes(y)));
+  const fallback = [officialHeading,description.filter(x=>!officialHeading.includes(x)).join("・")].filter(Boolean).join("：");
+  return fallback || collectionRemark || (mainTitle ? mainTitle+"（詳細は個別目録）" : "内容は個別目録を参照");
+}
+
+function galleryCollectionGroupLabel(id,level) {
+  if (level !== "parent" && level !== "branch") return "";
+  const works = state.route === "quarantine" ? state.quarantine : state.works;
+  if (!works) return "";
+  if (!groupLabelCache.has(works)) {
+    const labels = new Map();
+    const records = new Map();
+    for (const w of works) {
+      if (!accessionParts(w.id)) continue;
+      for (const l of ["parent","branch"]) {
+        const key = w.id.slice(0,accessionLengths[l]);
+        if (!records.has(key)) records.set(key,[]);
+        records.get(key).push(w);
+      }
+    }
+    for (const [key, entries] of records) {
+      const l = key.length === accessionLengths.parent ? "parent" : "branch";
+      // A one-record branch can sit inside a genuine parent folder, and still needs a heading.
+      if (entries.length > 1 || (l === "branch" && records.get(key.slice(0,accessionLengths.parent))?.length > 1)) {
+        labels.set(key,collectionGroupSummary(key,l,entries));
+      }
+    }
+    groupLabelCache.set(works,labels);
+  }
+  return groupLabelCache.get(works).get(id) || "";
+}
+
 function galleryGroupMarkup(group, cards = "") {
   const {id, level, count} = group;
   const title = level === "parent" ? `親番 ${id}` : level === "branch"
     ? `枝番 ${id.slice(accessionLengths.parent)}` : `細分類 ${id.slice(accessionLengths.branch)}`;
   const context = level !== "parent" ? id : count === 1 ? `枝番 ${accessionParts(group.items[0].id).branch}` : "";
+  const provisional = galleryCollectionGroupLabel(id,level);
   const collapsible = level !== "detail";
   const tag = collapsible ? "details" : "section";
   const heading = collapsible ? "summary" : "header";
@@ -467,6 +597,7 @@ function galleryGroupMarkup(group, cards = "") {
   return `<${tag} class="gallery-group${count === 1 ? " is-single" : ""}" data-gallery-group="${id}" data-level="${level}"${attrs}>
     <${heading} class="gallery-group-heading">
       ${label}
+      ${provisional ? `<span class="gallery-group-provisional gallery-group-title"><small class="gallery-group-context">仮題：</small>${escape(provisional)}</span>` : ""}
       ${context ? `<small class="gallery-group-context">${context}</small>` : ""}
       <small class="gallery-group-count">${number.format(count)}件</small>
     </${heading}>

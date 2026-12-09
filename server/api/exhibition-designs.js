@@ -3,10 +3,11 @@ import {neon} from "@neondatabase/serverless";
 const idRe=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const mm=(v,a,b)=>Number.isInteger(v)&&v>=a&&v<=b;
 const wallLayoutLimit = 1000000;
+const measurementLimit = 120;
 const named=(v,max)=>typeof v==="string"&&v.trim().length>0&&v.trim().length<=max&&!v.includes("\0");
 function clean(p,id){
   if(!p||p.id!==id||!named(p.name,100)||!Array.isArray(p.walls)||!mm(p.walls.length,1,24))throw Error();
-  const seen=new Set();let count=0;
+  const seen=new Set();let count=0,measurementCount=0;
   function safeId(v){if(typeof v!=="string"||!idRe.test(v)||seen.has(v))throw Error();seen.add(v);return v;}
   return {id,name:p.name.trim(),walls:p.walls.map((w)=>{
    if(!w||!named(w.name,60)||!mm(w.width,100,30000)||!mm(w.height,100,15000)||!Array.isArray(w.items))throw Error();
@@ -14,7 +15,7 @@ function clean(p,id){
    const hasPosition = w.x !== undefined || w.y !== undefined;
    if (hasPosition && (!mm(w.x, 0, wallLayoutLimit) || !mm(w.y, 0, wallLayoutLimit))) throw Error();
    const position = hasPosition ? {x: w.x, y: w.y} : {};
-   return {id:wid,name:w.name.trim(),width:w.width,height:w.height,...position,items:w.items.map((i)=>{
+   const items=w.items.map((i)=>{
      if(!i||typeof i.work!=="string"||!/^\d{1,20}$/.test(i.work)||!mm(i.w,1,w.width)||!mm(i.h,1,w.height))throw Error();
      let mount;
      if (i.mount !== undefined) {
@@ -27,7 +28,30 @@ function clean(p,id){
      const height = i.h + (mount ? mount.top + mount.bottom : 0);
      if (!mm(i.x, 0, w.width - width) || !mm(i.y, 0, w.height - height)) throw Error();
      return {id:safeId(i.id),work:i.work,w:i.w,h:i.h,x:i.x,y:i.y,...(mount ? {mount} : {})};
-   })};
+   });
+   let measurements;
+   if (w.measurements !== undefined) {
+     if (!Array.isArray(w.measurements) || (measurementCount+=w.measurements.length)>measurementLimit) throw Error();
+     const allowed = new Set(items.map((i)=>i.id));
+     function point(p) {
+       if (!p) throw Error();
+       return Object.fromEntries(["x","y"].map((axis)=>{
+         const a=p[axis],max=axis==="x"?30000:15000;
+         if (!a || !mm(a.mm,0,max)) throw Error();
+         if (a.anchor===undefined) {
+           if (a.item!==undefined) throw Error();
+           return [axis,{mm:a.mm}];
+         }
+         if (!mm(a.anchor,0,2) || (a.item!==undefined && !allowed.has(a.item))) throw Error();
+         return [axis,{mm:a.mm,anchor:a.anchor,...(a.item===undefined?{}:{item:a.item})}];
+       }));
+     }
+     measurements=w.measurements.map((d)=>{
+       if (!d || !["x","y","line"].includes(d.kind)) throw Error();
+       return {id:safeId(d.id),kind:d.kind,a:point(d.a),b:point(d.b)};
+     });
+   }
+   return {id:wid,name:w.name.trim(),width:w.width,height:w.height,...position,items,...(measurements===undefined?{}:{measurements})};
   })};
 }
 export default {async fetch(request){
@@ -56,7 +80,7 @@ export default {async fetch(request){
     const sql=neon(process.env.DATABASE_URL);
     if(m==="GET"){
      const rows=await sql`SELECT document FROM public_exhibition_designs ORDER BY updated_at DESC LIMIT 50`;
-     return reply({designs:rows.map((r)=>r.document), wallCoordinates:true, mountDimensions:true});
+     return reply({designs:rows.map((r)=>r.document), wallCoordinates:true, mountDimensions:true, measurementAnnotations:true});
     }
     const rows=m==="DELETE"?await sql`DELETE FROM public_exhibition_designs WHERE id=${id} AND edit_key_hash=${hash} RETURNING id`:
      await sql`INSERT INTO public_exhibition_designs (id,document,edit_key_hash) VALUES (${id},${JSON.stringify(plan)}::jsonb,${hash})
@@ -65,3 +89,4 @@ export default {async fetch(request){
     return rows.length?reply({id}):reply({error:"この公開案を編集できません。"},403);
   }catch(e){console.error("Exhibition plans unavailable",e.code??e.name);return reply({error:"展示案の共有DBを利用できません。"},503);}
 }};
+

@@ -1,5 +1,5 @@
 "use strict";
-const wallPlanner = {plan:null, saved:[], zoom:100, selectedWall:"", selectedItem:"", source:"candidates", pending:null, dirty:false, cloud:[], online:false, remoteLayout:false, remoteMounts:false, checking:false, exporting:false};
+const wallPlanner = {plan:null, saved:[], zoom:100, selectedWall:"", selectedItem:"", source:"candidates", pending:null, dirty:false, cloud:[], online:false, remoteLayout:false, remoteMounts:false, remoteMeasurements:false, checking:false, exporting:false};
 const wallLayoutLimit = 1000000;
 const wallGrid = 100;
 const wallArrows = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1]};
@@ -21,7 +21,7 @@ function wallMountedSize(i) {
 function wallValidate(plan) {
   if (!plan || !wallId(plan.id) || !wallName(plan.name,100) || !Array.isArray(plan.walls) || !wallInt(plan.walls.length,1,24)) return false;
   const ids = new Set();
-  let count = 0;
+  let count = 0, measurements = 0;
   for (const w of plan.walls) {
     if (!w || !wallId(w.id) || ids.has(w.id) || !wallName(w.name,60) ||
       !wallInt(w.width,100,30000) || !wallInt(w.height,100,15000) || !Array.isArray(w.items)) return false;
@@ -39,8 +39,252 @@ function wallValidate(plan) {
       if (!wallInt(i.x, 0, w.width - size.w) || !wallInt(i.y, 0, w.height - size.h)) return false;
       ids.add(i.id);
     }
+    if (w.measurements !== undefined) {
+      if (!Array.isArray(w.measurements) || (measurements += w.measurements.length) > wallMeasurementLimit ||
+          !w.measurements.every((d)=>wallSafeMeasurement(d,w,ids))) return false;
+    }
   } return true;
 }
+const wallMeasureMode = {enabled: false, kind:"auto", wall:"", first:null, cursor:null, hoverWall:""};
+const wallMeasurementLimit = 120;
+const wallMeasureAxes = ["x","y"];
+const wallMeasureKinds = ["x","y","line"];
+const wallMeasureMax = (w, axis) => axis === "x" ? w.width : w.height;
+
+function wallSafeMeasurement(d, w, ids) {
+  if (!d || !wallId(d.id) || ids.has(d.id) || !wallMeasureKinds.includes(d.kind)) return false;
+  ids.add(d.id);
+  return [d.a,d.b].every((point) => point && wallMeasureAxes.every((axis) => {
+    const p = point[axis];
+    return p && wallInt(p.mm,0,axis === "x" ? 30000 : 15000) &&
+      (p.anchor === undefined ? p.item === undefined :
+       wallInt(p.anchor,0,2) && (p.item === undefined || w.items.some((i) => i.id === p.item)));
+  }));
+}
+function wallMeasureLineCoord(w, axis, p) {
+  const item = p.item && w.items.find((i) => i.id === p.item);
+  let coord = p.mm;
+  if (p.anchor !== undefined && (!p.item || item)) {
+    coord = item
+      ? item[axis] + wallMountedSize(item)[axis === "x" ? "w" : "h"] * p.anchor / 2
+      : wallMeasureMax(w,axis) * p.anchor / 2;
+  }
+  return Math.min(wallMeasureMax(w,axis),Math.max(0,coord));
+}
+function wallMeasureResolved(w, p) {
+  return {x:wallMeasureLineCoord(w,"x",p.x),y:wallMeasureLineCoord(w,"y",p.y)};
+}
+function wallMeasureDetach(w, item) {
+  if (!w) return;
+  for (const d of w.measurements || []) for (const p of [d.a,d.b]) for (const axis of wallMeasureAxes) {
+    if (p[axis].item === item) p[axis] = {mm:Math.round(wallMeasureLineCoord(w,axis,p[axis]))};
+  }
+}
+function wallGuideLines(w, axis, omit) {
+  const other = axis === "x" ? "y" : "x";
+  const start = axis === "x" ? "w" : "h";
+  const across = axis === "x" ? "h" : "w";
+  const list = [0,1,2].map((anchor)=>({anchor,at:wallMeasureMax(w,axis)*anchor/2,min:0,max:wallMeasureMax(w,other)}));
+  for (const item of w.items) {
+    if (item.id === omit) continue;
+    const m = wallMountedSize(item);
+    for (const anchor of [0,1,2]) list.push({anchor,item:item.id,at:item[axis]+m[start]*anchor/2,min:item[other],max:item[other]+m[across]});
+  }
+  return list;
+}
+function wallMeasurementSnap(w, raw, rect) {
+  const result = {};
+  for (const axis of wallMeasureAxes) {
+    const other=axis === "x" ? "y" : "x";
+    const px = axis === "x" ? rect.width : rect.height;
+    const oth = axis === "x" ? rect.height : rect.width;
+    const limit = Math.min(140,9*wallMeasureMax(w,axis)/Math.max(px,1));
+    const transverse = Math.min(140,9*wallMeasureMax(w,other)/Math.max(oth,1));
+    let found, score = Infinity;
+    for (const line of wallGuideLines(w,axis)) {
+      const dist=Math.abs(raw[axis]-line.at);
+      if (dist > limit || raw[other] < line.min-transverse || raw[other] > line.max+transverse) continue;
+      const candidate = dist / limit + (line.item ? 0 : .001);
+      if (candidate < score) { found=line; score=candidate; }
+    }
+    result[axis]=found ? {mm:Math.round(found.at),anchor:found.anchor,...(found.item ? {item:found.item} : {})} :
+      {mm:Math.max(0,Math.min(wallMeasureMax(w,axis),Math.round(raw[axis])))};
+  }
+  return result;
+}
+function wallPlacementSnap(w, item, pos, limit, omit) {
+  const size=wallMountedSize(item), result={...pos};
+  for (const axis of wallMeasureAxes) {
+    const max=wallMeasureMax(w,axis);
+    const span=size[axis === "x" ? "w" : "h"];
+    let score=limit;
+    for (const guide of wallGuideLines(w,axis,omit)) for (const offset of [0,span/2,span]) {
+      const next=guide.at-offset, dx=Math.abs(next-pos[axis]);
+      if (next>=0 && next<=max-span && dx<=limit && (dx<score || result[axis]===pos[axis])) {result[axis]=Math.round(next);score=dx;}
+    }
+  }
+  return result;
+}
+function wallMeasurementValue(w,d) {
+  const a=wallMeasureResolved(w,d.a), b=wallMeasureResolved(w,d.b);
+  return d.kind === "x" ? Math.abs(a.x-b.x) : d.kind === "y" ? Math.abs(a.y-b.y) : Math.hypot(a.x-b.x,a.y-b.y);
+}
+function wallMeasurementLabel(w,d) {
+  return new Intl.NumberFormat("ja-JP",{maximumFractionDigits:1}).format(wallMeasurementValue(w,d))+" mm";
+}
+function wallMeasurementDraw(w,d,ghost=false) {
+  const a=wallMeasureResolved(w,d.a), b=wallMeasureResolved(w,d.b);
+  const normal = d.kind === "x" ? "y" : d.kind === "y" ? "x" : "";
+  const p={...a},q={...b};
+  if (normal) p[normal]=q[normal]=(a[normal]+b[normal])/2;
+  const toPct=(axis,v)=>100*v/wallMeasureMax(w,axis);
+  const line=(l,r)=>`<line x1="${toPct("x",l.x)}%" y1="${toPct("y",l.y)}%" x2="${toPct("x",r.x)}%" y2="${toPct("y",r.y)}%"/>`;
+  const point=(r)=>`<circle cx="${toPct("x",r.x)}%" cy="${toPct("y",r.y)}%" r="3"/>`;
+  const middle={x:(p.x+q.x)/2,y:(p.y+q.y)/2};
+  const style=`left:${Math.max(0,Math.min(100,toPct("x",middle.x)))}%;top:${Math.max(0,Math.min(100,toPct("y",middle.y)))}%`;
+  return [`<g class="${ghost?"wall-measure-ghost":""}">${line(a,p)}${line(b,q)}${line(p,q)}${point(a)}${point(b)}</g>`,
+    `<span class="wall-measure-number ${ghost?"wall-measure-ghost":""}" style="${style}">${wallMeasurementLabel(w,d)}</span>`];
+}
+function wallMeasurementKind(w,a,b) {
+  if (wallMeasureKinds.includes(wallMeasureMode.kind)) return wallMeasureMode.kind;
+  const start=wallMeasureResolved(w,a),end=wallMeasureResolved(w,b);
+  return Math.abs(end.x-start.x) >= Math.abs(end.y-start.y) ? "x" : "y";
+}
+function wallMeasurementLayer(w,canvas) {
+  const layer=canvas?.querySelector(".wall-measure-overlay");
+  if (!layer) return;
+  const lines=[], labels=[];
+  for (const d of w.measurements || []) {
+    const [l,n]=wallMeasurementDraw(w,d); lines.push(l); labels.push(n);
+  }
+  if (wallMeasureMode.enabled && wallMeasureMode.hoverWall === w.id && wallMeasureMode.cursor) {
+    const cursor=wallMeasureMode.cursor;
+    if (wallMeasureMode.first && wallMeasureMode.wall === w.id) {
+      const d={kind:wallMeasurementKind(w,wallMeasureMode.first,cursor),a:wallMeasureMode.first,b:cursor};
+      const [l,n]=wallMeasurementDraw(w,d,true);lines.push(l);labels.push(n);
+    }
+    const {x,y}=wallMeasureResolved(w,cursor);
+    lines.push(`<circle class="wall-measure-cursor" cx="${100*x/w.width}%" cy="${100*y/w.height}%" r="5"/>`);
+  }
+  layer.innerHTML=`<svg width="100%" height="100%">${lines.join("")}</svg>${labels.join("")}`;
+}
+function wallMeasurementRenderList() {
+  const list=$("#exhibitionMeasurementList");
+  if (!list) return;
+  const w=wallFind(wallPlanner.selectedWall);
+  list.replaceChildren();
+  for (const d of w?.measurements || []) {
+    const li=document.createElement("li");
+    li.textContent=({x:"水平",y:"垂直",line:"直線"}[d.kind])+" "+wallMeasurementLabel(w,d)+" ";
+    const remove=document.createElement("button");
+    remove.type="button";remove.dataset.wallMeasureRemove=d.id;remove.textContent="削除";
+    remove.setAttribute("aria-label",li.textContent+"の寸法線を削除");
+    li.append(remove);list.append(li);
+  }
+  list.hidden=!list.childElementCount;
+}
+function wallMeasurementSync() {
+  const button=$("#exhibitionMeasure");
+  if (!button) return;
+  button.setAttribute("aria-pressed",String(wallMeasureMode.enabled));
+  button.textContent=wallMeasureMode.enabled ? "寸法の追加を終了" : "＋ 寸法を追加";
+  $("#exhibitionMeasureKind").disabled=!wallMeasureMode.enabled;
+  $("#exhibitionWalls").classList.toggle("is-measuring",wallMeasureMode.enabled);
+  const hint=$("#exhibitionMeasureHint");
+  hint.textContent=!wallMeasureMode.enabled ? "同じ壁で2点を選ぶと寸法線を表示します。" :
+    wallMeasureMode.first ? "同じ壁の2点目を選んでください。Escで取り消せます。" :
+    "1点目を選んでください。壁や表具込みの端・中央に吸着します。";
+}
+function wallMeasurementReset(enabled=false) {
+  Object.assign(wallMeasureMode,{enabled,wall:"",first:null,cursor:null,hoverWall:"",keyboardRaw:null});
+  wallMeasurementSync();
+  for (const canvas of all("[data-design-wall]")) {
+    const w=wallFind(canvas.dataset.designWall);
+    if (w) wallMeasurementLayer(w,canvas);
+  }
+}
+function wallMeasurementCursor(w,canvas,raw) {
+  const previous=wallMeasureMode.hoverWall;
+  wallMeasureMode.hoverWall=w.id;
+  wallMeasureMode.cursor=wallMeasurementSnap(w,raw,canvas.getBoundingClientRect());
+  if (previous && previous!==w.id) {
+    const prior=wallFind(previous);
+    if (prior) wallMeasurementLayer(prior,$(`[data-design-wall="${previous}"]`));
+  }
+  wallMeasurementLayer(w,canvas);
+}
+function wallMeasurementEvent(canvas,event) {
+  const w=wallFind(canvas.dataset.designWall);
+  if (!w) return;
+  const r=canvas.getBoundingClientRect();
+  if (!r.width || !r.height) return;
+  wallMeasurementCursor(w,canvas,{
+    x:Math.max(0,Math.min(w.width,(event.clientX-r.left)/r.width*w.width)),
+    y:Math.max(0,Math.min(w.height,(event.clientY-r.top)/r.height*w.height))
+  });
+}
+function wallMeasurementPick(canvas) {
+  const w=wallFind(canvas.dataset.designWall), p=wallMeasureMode.cursor;
+  if (!w || !p || wallMeasureMode.hoverWall!==w.id) return;
+  wallSelect(w.id);
+  if (!wallMeasureMode.first) {
+    wallMeasureMode.first=p;wallMeasureMode.wall=w.id;
+  } else if (wallMeasureMode.wall!==w.id) {
+    wallStatus("寸法線の2点は同じ壁で選んでください。");
+    return;
+  } else {
+    if (wallPlanner.plan.walls.reduce((n,wall)=>n+(wall.measurements?.length || 0),0)>=wallMeasurementLimit) {
+      wallStatus("寸法線は展示案ごとに120本までです。不要な寸法線を削除してください。"); return;
+    }
+    const d={id:wallUuid(),kind:wallMeasurementKind(w,wallMeasureMode.first,p),a:wallMeasureMode.first,b:p};
+    if (!wallMeasurementValue(w,d)) {wallStatus("距離が0にならない2点を選んでください。");return;}
+    (w.measurements ??= []).push(d);
+    wallPlanner.dirty=true;
+    wallMeasureMode.first=null;wallMeasureMode.wall="";
+    wallMeasurementRenderList();
+    wallStatus(wallMeasurementLabel(w,d)+"の寸法線を追加しました。");
+  }
+  wallMeasurementSync();
+  wallMeasurementLayer(w,canvas);
+}
+function bindWallMeasurements(panel) {
+  $("#exhibitionWalls").insertAdjacentHTML("beforebegin",`
+    <div class="exhibition-toolbar wall-measure-tools">
+      <label class="checkbox"><input type="checkbox" id="exhibitionArtworkSnap">作品配置をスナップ</label>
+      <label>吸着の許容差（mm）<input type="number" id="exhibitionArtworkSnapTolerance" value="20" min="1" max="1000" step="1" disabled></label>
+      <button type="button" id="exhibitionMeasure" aria-pressed="false" aria-describedby="exhibitionMeasureHint">＋ 寸法を追加</button>
+      <label>寸法線の方向<select id="exhibitionMeasureKind" disabled><option value="auto">自動（水平・垂直）</option><option value="x">水平</option><option value="y">垂直</option><option value="line">2点間の直線</option></select></label>
+      <p id="exhibitionMeasureHint" class="hint" role="status">同じ壁で2点を選ぶと寸法線を表示します。</p>
+    </div><ul id="exhibitionMeasurementList" class="wall-measure-list" aria-label="選択した壁の寸法線" hidden></ul>`);
+  $("#exhibitionArtworkSnap").addEventListener("change",(e)=>{$("#exhibitionArtworkSnapTolerance").disabled=!e.target.checked;});
+  $("#exhibitionMeasureKind").addEventListener("change",(e)=>{wallMeasureMode.kind=e.target.value;});
+  panel.addEventListener("pointermove",(e)=>{
+    const c=e.target.closest("[data-design-wall]");
+    if (wallMeasureMode.enabled && c && e.pointerType!=="touch") {wallMeasureMode.keyboardRaw=null;wallMeasurementEvent(c,e);}
+  });
+  panel.addEventListener("keydown",(e)=>{
+    if (!wallMeasureMode.enabled) return;
+    if (e.key==="Escape") {
+      e.preventDefault();e.stopImmediatePropagation();
+      wallMeasurementReset(Boolean(wallMeasureMode.first));
+      return;
+    }
+    const c=e.target.closest("[data-design-wall]");
+    if (!c || c!==e.target || !(e.key==="Enter" || Object.hasOwn(wallArrows,e.key))) return;
+    const w=wallFind(c.dataset.designWall);
+    if(!w)return;
+    e.preventDefault();e.stopImmediatePropagation();
+    if (wallMeasureMode.hoverWall!==w.id || !wallMeasureMode.keyboardRaw) wallMeasureMode.keyboardRaw={x:w.width/2,y:w.height/2};
+    const raw=wallMeasureMode.keyboardRaw;
+    if (e.key!=="Enter") {
+      const [dx,dy]=wallArrows[e.key],step=e.shiftKey?100:10;
+      raw.x=Math.max(0,Math.min(w.width,raw.x+dx*step));raw.y=Math.max(0,Math.min(w.height,raw.y+dy*step));
+    }
+    wallMeasurementCursor(w,c,raw);
+    if (e.key==="Enter") wallMeasurementPick(c);
+  },true);
+}
+
 function wallRead() {
   try { const a = JSON.parse(localStorage.getItem(wallStore()) || "[]"); return Array.isArray(a) ? a.filter(wallValidate) : []; }
   catch { return []; }
@@ -88,6 +332,7 @@ function wallSelect(id) {
   layout.querySelector(".is-selected")?.classList.remove("is-selected");
   layout.querySelector(`[data-design-card="${id}"]`)?.classList.add("is-selected");
   wallRenderArtworkExportControls();
+  wallMeasurementRenderList();
 }
 
 function wallRenderControls() {
@@ -189,7 +434,7 @@ function wallHidePreview() {
 function bindWallWorkPreview(panel) {
   const preview = $("#exhibitionWorkPreview");
   panel.addEventListener("pointerover", (event) => {
-    if (event.pointerType === "touch" || event.buttons || $("#detailDialog").open) return;
+    if (wallMeasureMode.enabled || event.pointerType === "touch" || event.buttons || $("#detailDialog").open) return;
     if (preview.contains(event.target)) {
       clearTimeout(wallPreviewTimer);
       return;
@@ -291,6 +536,8 @@ function wallEditMount(input) {
         button.setAttribute("style", wallArtworkStyle(i));
         button.setAttribute("aria-label", wallArtworkLabel(i));
       }
+      wallMeasurementLayer(w,$(`[data-design-wall="${w.id}"]`));
+      wallMeasurementRenderList();
     } else {
       message = "表具込みの寸法が壁より大きくなります。余分の寸法を小さくしてください。";
     }
@@ -299,13 +546,19 @@ function wallEditMount(input) {
   if (message) $("#exhibitionMountStatus").textContent = message;
 }
 
-function wallPlace(w, payload, x, y) {
+function wallPlace(w, payload, x, y, rect) {
   const old=wallLocate(payload.item), work=wallWork(payload.work), paper=old.i || wallSize(work);
   if (!paper) throw new Error("この作品は寸法を確認できません。");
   if (!old.i && wallPlanner.plan.walls.reduce((n,w)=>n+w.items.length,0)>=250) throw new Error("作品は250点まで配置できます。");
   const size = wallMountedSize(paper);
-  const pos=wallPosition(w,paper,x-size.w/2,y-size.h/2);
+  let pos=wallPosition(w,paper,x-size.w/2,y-size.h/2);
   if (!pos) throw new Error("作品がこの壁に収まりません。");
+  if ($("#exhibitionArtworkSnap").checked && rect) {
+    const tolerance=$("#exhibitionArtworkSnapTolerance").valueAsNumber;
+    if (!wallInt(tolerance,1,1000)) throw new Error("吸着の許容差は1～1000 mmの整数で入力してください。");
+    pos=wallPlacementSnap(w,paper,pos,tolerance,old.i?.id);
+  }
+  if (old.w && old.w!==w) wallMeasureDetach(old.w,old.i.id);
   const item = {...(old.i || {id: wallUuid(), work: work.id, ...paper}), ...pos};
   if(old.w) old.w.items=old.w.items.filter((i)=>i.id!==item.id);
   w.items.push(item); return item;
@@ -316,7 +569,7 @@ function wallCanvas(canvas,payload,event) {
   if (!w) return;
   const rect=canvas.getBoundingClientRect();
   const i=wallPlace(w,payload,event?(event.clientX-rect.left)/rect.width*w.width:w.width/2,
-    event?(event.clientY-rect.top)/rect.height*w.height:w.height/2);
+    event?(event.clientY-rect.top)/rect.height*w.height:w.height/2,event?rect:null);
   wallSelect(w.id);
   wallPlanner.selectedItem = i.id;
   wallPlanner.pending=null; wallPlanner.dirty=true; wallRenderBoards(); wallRenderSources();
@@ -341,8 +594,9 @@ function wallRenderBoards() {
         return `<button type="button" class="wall-art" draggable="true" data-design-item="${i.id}"
           aria-pressed="${i.id === wallPlanner.selectedItem}" aria-label="${msg}" style="${wallArtworkStyle(i)}">
           <span class="wall-paper">${wallPhoto(wallWork(i.work), true) || escape(wallArtworkTitle(i))}</span></button>`;
-      }).join("")+'</div><p class="hint">'+number.format(w.width)+' × '+number.format(w.height)+' mm · '+w.items.length+'点</p></section>';
+      }).join("")+'<div class="wall-measure-overlay" aria-hidden="true"></div></div><p class="hint">'+number.format(w.width)+' × '+number.format(w.height)+' mm · '+w.items.length+'点</p></section>';
   }).join("");
+  for (const canvas of layout.querySelectorAll("[data-design-wall]")) wallMeasurementLayer(wallFind(canvas.dataset.designWall),canvas);
   wallLayoutExtent();
   wallRenderControls();
   wallRenderMountControls();
@@ -390,6 +644,7 @@ function wallOpen(plan) {
   wallPlanner.selectedItem = "";
   wallPlanner.pending = null;
   wallPlanner.dirty = false;
+  wallMeasurementReset();
   renderExhibition();
   return true;
 }
@@ -461,6 +716,7 @@ async function wallRefreshCloud() {
     wallPlanner.online=Array.isArray(d.designs); wallPlanner.cloud=wallPlanner.online?d.designs.filter(wallValidate):[];
     wallPlanner.remoteLayout = d.wallCoordinates === true;
     wallPlanner.remoteMounts = d.mountDimensions === true;
+    wallPlanner.remoteMeasurements = d.measurementAnnotations === true;
   } catch {wallPlanner.online=false;}
   finally {wallPlanner.checking=false; if(state.route==="exhibition")wallRenderSaved();}
 }
@@ -470,6 +726,9 @@ async function wallPublish(remove) {
   if (!remove && !wallPlanner.remoteLayout) throw new Error("公開先が壁の位置の保存に対応しているか確認してください。");
   if (!remove && !wallPlanner.remoteMounts && p.walls.some((w) => w.items.some((i) => i.mount))) {
     throw new Error("公開先が表具の保存に対応していません。展示案は下書きまたは JSON で保存できます。");
+  }
+  if (!remove && !wallPlanner.remoteMeasurements && p.walls.some((w)=>w.measurements?.length)) {
+    throw new Error("公開先が寸法線の保存に対応していません。展示案は下書きまたは JSON で保存できます。");
   }
   if(!confirm(remove?"この展示案の公開を取り消しますか？":"公開版の利用者全員に、この展示案の名前と作品配置を見せますか？"))return;
   let key=wallOwnerKey(p.id);
@@ -554,6 +813,7 @@ function bindWallMovement(host) {
 
 function bindExhibition() {
  const panel=$("#exhibitionPanel");
+ bindWallMeasurements(panel);
  bindWallMovement($("#exhibitionWalls"));
  bindWallWorkPreview(panel);
  panel.addEventListener("input",(e)=>{
@@ -568,7 +828,20 @@ function bindExhibition() {
  panel.addEventListener("click",async(e)=>{
    const b=e.target.closest("button"), c=e.target.closest("[data-design-wall]");
    try {
-    if(b?.dataset.designWork){wallPlanner.pending=wallPlanner.pending?.work===b.dataset.designWork?null:{work:b.dataset.designWork};wallRenderSources();wallRenderMountControls();
+    if(b?.id==="exhibitionMeasure") {
+      wallPlanner.pending=null;wallRenderSources();wallRenderMountControls();wallHidePreview();
+      wallMeasurementReset(!wallMeasureMode.enabled);
+    } else if(b?.dataset.wallMeasureRemove) {
+      const w=wallFind(wallPlanner.selectedWall);
+      w.measurements=w.measurements.filter((d)=>d.id!==b.dataset.wallMeasureRemove);
+      wallPlanner.dirty=true;wallMeasurementRenderList();
+      wallMeasurementLayer(w,$(`[data-design-wall="${w.id}"]`));
+      $("#exhibitionMeasure").focus({preventScroll:true});
+      wallStatus("寸法線を削除しました。");
+    } else if(c && wallMeasureMode.enabled && e.detail) {
+      e.preventDefault();
+      wallMeasurementEvent(c,e);wallMeasurementPick(c);
+    } else if(b?.dataset.designWork){wallMeasurementReset();wallPlanner.pending=wallPlanner.pending?.work===b.dataset.designWork?null:{work:b.dataset.designWork};wallRenderSources();wallRenderMountControls();
       $(('[data-design-work="'+b.dataset.designWork+'"]'))?.focus({preventScroll:true});wallStatus(wallPlanner.pending?"配置先をタップ、または壁にフォーカスしてEnter。":"");}
     else if(b?.hasAttribute("data-wall-move"))wallSelect(b.closest("[data-design-card]").dataset.designCard);
     else if(c && wallPlanner.pending){wallCanvas(c,wallPlanner.pending,e.detail?e:null);}
@@ -576,6 +849,7 @@ function bindExhibition() {
       wallSelect(c.dataset.designWall);
       wallSelectItem(b.dataset.designItem);
     } else if(b?.id==="exhibitionMoveArtwork"){
+      wallMeasurementReset();
       const {i} = wallLocate(wallPlanner.selectedItem);
       if (!i) return;
       const moving = wallPlanner.pending?.item === i.id;
@@ -594,7 +868,7 @@ function bindExhibition() {
     } else if(b?.hasAttribute("data-wall-remove")){
       const w=wallFind(wallPlanner.selectedWall);
       if (!w || wallPlanner.plan.walls.length === 1) return;
-      if(!w.items.length||confirm("壁と配置済みの作品を案から外しますか？")){wallPlanner.plan.walls=wallPlanner.plan.walls.filter((x)=>x!==w);wallPlanner.dirty=true;wallRenderBoards();}
+      if((!w.items.length && !w.measurements?.length)||confirm("壁と配置済みの作品・寸法線を案から外しますか？")){wallPlanner.plan.walls=wallPlanner.plan.walls.filter((x)=>x!==w);wallPlanner.dirty=true;wallRenderBoards();}
     } else if(b?.id==="exhibitionNew")wallOpen(wallNewPlan());
     else if(b?.id==="exhibitionSave"){wallSave();wallRenderSaved();wallStatus("このブラウザーに下書きとして保存しました。");}
     else if(b?.id==="exhibitionDelete"&&confirm("このブラウザーの下書きを削除しますか？ 公開案には影響しません。")){
@@ -656,20 +930,24 @@ function bindExhibition() {
          card.style.setProperty("--wall-height",w.height);
          wallLayoutExtent();
        }
-       card.querySelector("[data-design-wall]").setAttribute("aria-label",w.name);
+       const canvas=card.querySelector("[data-design-wall]");
+       canvas.setAttribute("aria-label",w.name);
+       wallMeasurementLayer(w,canvas);
+       wallMeasurementRenderList();
        card.querySelector("p").textContent=number.format(w.width)+" × "+number.format(w.height)+" mm · "+w.items.length+"点";
      }
    }catch(error){wallStatus(error.message);}
  });
  panel.addEventListener("dragstart",(e)=>{
    const b=e.target.closest("[data-preview-work],[data-design-item]");if(!b)return;
+   if (wallMeasureMode.enabled) {e.preventDefault(); return;}
    e.dataTransfer.setData("application/x-kcua-wall",JSON.stringify({item:b.dataset.designItem,work:b.dataset.previewWork}));
    e.dataTransfer.effectAllowed=b.dataset.designItem?"move":"copy";
  });
  panel.addEventListener("dragover",(e)=>{if(e.target.closest("[data-design-wall]")&&e.dataTransfer.types.includes("application/x-kcua-wall"))e.preventDefault();});
  panel.addEventListener("drop",(e)=>{
    const c=e.target.closest("[data-design-wall]"),s=e.dataTransfer.getData("application/x-kcua-wall");if(!c||!s)return;
-   e.preventDefault();try{wallCanvas(c,JSON.parse(s),e);}catch(error){wallStatus(error.message);}
+   e.preventDefault();if (wallMeasureMode.enabled) return;try{wallCanvas(c,JSON.parse(s),e);}catch(error){wallStatus(error.message);}
  });
  panel.addEventListener("keydown",(e)=>{
    const c=e.target.closest("[data-design-wall]");
@@ -679,6 +957,7 @@ function bindExhibition() {
    e.preventDefault();const step=e.shiftKey?100:10;
    if(["Delete","Backspace"].includes(e.key)){
     if (wallPlanner.selectedItem === id) wallPlanner.selectedItem = "";
+    wallMeasureDetach(w,i.id);
     w.items=w.items.filter((x)=>x!==i);wallPlanner.dirty=true;wallRenderBoards();
     $(('[data-design-wall="'+w.id+'"]'))?.focus({preventScroll:true});}
    else {Object.assign(i,wallPosition(w,i,i.x+({ArrowLeft:-step,ArrowRight:step}[e.key]||0),i.y+({ArrowUp:-step,ArrowDown:step}[e.key]||0)));
