@@ -141,7 +141,8 @@ function wallMeasurementDraw(w,d,ghost=false) {
   const line=(l,r)=>`<line x1="${toPct("x",l.x)}%" y1="${toPct("y",l.y)}%" x2="${toPct("x",r.x)}%" y2="${toPct("y",r.y)}%"/>`;
   const point=(r)=>`<circle cx="${toPct("x",r.x)}%" cy="${toPct("y",r.y)}%" r="3"/>`;
   const middle={x:(p.x+q.x)/2,y:(p.y+q.y)/2};
-  const style=`left:${Math.max(0,Math.min(100,toPct("x",middle.x)))}%;top:${Math.max(0,Math.min(100,toPct("y",middle.y)))}%`;
+  const percent=(axis)=>Math.max(0,Math.min(100,toPct(axis,middle[axis])));
+  const style=`--measure-x:${percent("x")};--measure-y:${percent("y")}`;
   return [`<g class="${ghost?"wall-measure-ghost":""}">${line(a,p)}${line(b,q)}${line(p,q)}${point(a)}${point(b)}</g>`,
     `<span class="wall-measure-number ${ghost?"wall-measure-ghost":""}" style="${style}">${wallMeasurementLabel(w,d)}</span>`];
 }
@@ -151,7 +152,7 @@ function wallMeasurementKind(w,a,b) {
   return Math.abs(end.x-start.x) >= Math.abs(end.y-start.y) ? "x" : "y";
 }
 function wallMeasurementLayer(w,canvas) {
-  const layer=canvas?.querySelector(".wall-measure-overlay");
+  const layer=canvas?.parentElement?.querySelector(".wall-measure-overlay");
   if (!layer) return;
   const lines=[], labels=[];
   for (const d of w.measurements || []) {
@@ -661,13 +662,13 @@ function wallRenderBoards() {
     const moveLabel = escape(`${w.name}を移動`);
     return `<section class="wall-card" data-design-card="${w.id}" style="--wall-x:${w.x};--wall-y:${w.y};--wall-width:${w.width};--wall-height:${w.height}">
       <button type="button" class="wall-move" data-wall-move aria-label="${moveLabel}" aria-describedby="exhibitionMoveHint" title="${moveLabel}">⠿ ${escape(w.name)}</button>`+
-      '<div class="wall-canvas" tabindex="0" role="region" aria-label="'+escape(w.name)+'" data-design-wall="'+w.id+'">'+
+      '<div class="wall-board-surface"><div class="wall-canvas" tabindex="0" role="region" aria-label="'+escape(w.name)+'" data-design-wall="'+w.id+'">'+
       w.items.map((i)=>{
         const msg = escape(wallArtworkLabel(i));
         return `<button type="button" class="wall-art" draggable="true" data-design-item="${i.id}"
           aria-pressed="${i.id === wallPlanner.selectedItem}" aria-label="${msg}" style="${wallArtworkStyle(i)}">
           <span class="wall-paper">${wallPhoto(wallWork(i.work), true) || escape(wallArtworkTitle(i))}</span></button>`;
-      }).join("")+'<div class="wall-measure-overlay" aria-hidden="true"></div></div><p class="hint">'+number.format(w.width)+' × '+number.format(w.height)+' mm · '+w.items.length+'点</p></section>';
+      }).join("")+'</div><div class="wall-measure-overlay" aria-hidden="true"></div></div><p class="hint">'+number.format(w.width)+' × '+number.format(w.height)+' mm · '+w.items.length+'点</p></section>';
   }).join("");
   for (const canvas of layout.querySelectorAll("[data-design-wall]")) wallMeasurementLayer(wallFind(canvas.dataset.designWall),canvas);
   wallLayoutExtent();

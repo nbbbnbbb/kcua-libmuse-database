@@ -113,6 +113,7 @@
 .wall-card.is-dragged .wall-move { cursor: grabbing; }
 .wall-move, .wall-card > .hint { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wall-card > .hint { margin: 3px 0 0; }
+.wall-board-surface{position:relative;width:calc(var(--wall-width)*var(--wall-scale))}
 .wall-canvas{position:relative;width:calc(var(--wall-width)*var(--wall-scale));height:calc(var(--wall-height)*var(--wall-scale));background:#fcfbf7;outline:1px solid #626b6d;overflow:hidden}
 .wall-canvas:focus-visible{outline:3px solid #437586}
 .wall-art[data-design-item] {
@@ -167,7 +168,21 @@
 .wall-measure-overlay .wall-measure-cursor { stroke:#cb4725; stroke-width:2; }
 .wall-measure-ghost { opacity:.65; }
 .wall-measure-number {
-  position:absolute; transform:translate(-50%,-50%); display:block; white-space:nowrap;
+  position:absolute; left:calc(var(--measure-x)*1%); top:calc(var(--measure-y)*1%);
+  transform:translate(-50%,-50%); display:block; width:max-content; white-space:nowrap;
   padding:1px 4px; border-radius:3px; border:1px solid #11556f;
   color:#0a4055; background:#fff; font-size:11px; line-height:1.2; font-weight:700;
+}
+
+/* Keep the whole number within the wall when there is room. On a wall smaller
+   than the label, let the overlay (not the artwork) extend past the edge. */
+@supports (width:1cqw) and (container-type:size) {
+  .wall-measure-overlay { container-type:size; }
+  .wall-measure-number {
+    left:0; top:0;
+    transform:translate(
+      clamp(2px, calc(var(--measure-x)*1cqw - 50%), calc(100cqw - 100% - 2px)),
+      clamp(2px, calc(var(--measure-y)*1cqh - 50%), calc(100cqh - 100% - 2px))
+    );
+  }
 }
