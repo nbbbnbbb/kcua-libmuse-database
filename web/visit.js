@@ -216,7 +216,6 @@ function rebuildGallery(){
   const buffer=document.createDocumentFragment();
   for(const [i,{row,height}] of galleryRows(filtered.slice(0,displayCount),width).entries()){
     const lane=el("div","","gallery-row"), track=el("div","","gallery-track");
-    const main=el("div","","gallery-set"), dupe=el("div","","gallery-set gallery-copy");
     const tileSizes=row.map(work=>Math.min(width,artworkRatio(work)*height));
     const dist=tileSizes.reduce((n,size)=>n+size+settings.gap,0);
     lane.style.setProperty("--row-height",height+"px");
@@ -228,14 +227,21 @@ function rebuildGallery(){
       (settings.direction==="alternating"&&i%2===1)||
       (settings.direction==="mixed"&&[false,true,false,false,true][i%5]);
     lane.classList.toggle("rightward",right);
-    if(row.length>=2&&dist>=width*.76)lane.classList.add("can-flow");
-    dupe.setAttribute("aria-hidden","true");
-    row.forEach((work,j)=>{
-      for(const [set,copy] of [[main,false],[dupe,true]]) {
+    const canFlow=row.length>=2&&dist>=width*.76;
+    lane.classList.toggle("can-flow",canFlow);
+    // As one set scrolls out, keep enough following sets to cover the lane.
+    // The last set has no trailing gap, so include that gap in the coverage math.
+    const setCount=canFlow?1+Math.ceil((width+settings.gap)/dist):1;
+    for(let setIndex=0;setIndex<setCount;setIndex++){
+      const copy=setIndex>0;
+      const set=el("div","",copy?"gallery-set gallery-copy":"gallery-set");
+      if(copy)set.setAttribute("aria-hidden","true");
+      row.forEach((work,j)=>{
         const node=tile(work,copy);node.style.width=tileSizes[j]+"px";set.append(node);
-      }
-    });
-    track.append(main,dupe);lane.append(track);buffer.append(lane);
+      });
+      track.append(set);
+    }
+    lane.append(track);buffer.append(lane);
   }
   result.replaceChildren(buffer);
   if(active)Array.from(result.querySelectorAll(".gallery-set:not(.gallery-copy) button")).find(b=>b.dataset.work===active)?.focus({preventScroll:true});
