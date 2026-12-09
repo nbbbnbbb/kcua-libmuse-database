@@ -273,6 +273,11 @@
             <option value="branch">ファイリング単位（親番と枝番の8桁）</option>
             <option value="detail">細分類（資料番号の全12桁）</option>
           </select></label>
+          <label class="form-stack">フォルダの初期表示<select name="folderMode">
+            <option value="open">すべて開く</option>
+            <option value="parent">親番は開いて枝番を閉じる</option>
+            <option value="closed">親番から閉じる</option>
+          </select></label>
           <details id="galleryPublishSettings" class="gallery-publish-settings" hidden>
             <summary>公開版の既定設定を変更</summary>
             <p class="hint">編集中の設定をコピーし、GitHub で既定設定ファイルの内容を置き換えてプルリクエストを作成します。<code>main</code> にマージすると、公開版の初期値が更新されます。</p>

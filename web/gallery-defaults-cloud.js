@@ -4,7 +4,7 @@ const cloudGalleryDefaults = {endpoint: null, enabled: false, revision: 0};
 const cloudGalleryTimeout = (ms) => typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(ms) : undefined;
 
 function applyCloudGalleryDefaults(defaults) {
-  if (defaults) galleryDefaults = galleryDisplaySettings(defaults, galleryDefaults);
+  if (defaults) galleryDefaults = galleryDisplaySettings({...defaults, folderMode: "open"}, galleryDefaults);
   galleryDisplay = galleryDefaults;
   try {
     galleryDisplay = galleryDisplaySettings(JSON.parse(localStorage.getItem(galleryDisplayKey)), galleryDefaults);
@@ -114,7 +114,7 @@ function bindCloudGalleryDefaults() {
     save.disabled = lock.disabled = pending = true;
     try {
       const result = await requestAdmin("PUT", adminToken, {
-        defaults: readGalleryDisplayForm(form), revision: cloudGalleryDefaults.revision,
+        defaults: readSharedGalleryDisplayForm(form), revision: cloudGalleryDefaults.revision,
       });
       if (!Number.isInteger(result.revision) || !result.defaults) throw new Error("公開用の保存結果を確認できませんでした。");
       cloudGalleryDefaults.revision = result.revision;

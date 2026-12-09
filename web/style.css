@@ -212,6 +212,15 @@ main {
 .gallery-group[open] > summary::before { transform: rotate(45deg); }
 .gallery-group:not([open]) > summary { margin-bottom: 0; }
 .gallery-group-context, .gallery-group-count { color: var(--muted); overflow-wrap: anywhere; }
+.gallery-folder-preview {
+  display: flex; flex-basis: 100%; gap: .3rem;
+  max-width: 100%; overflow: hidden;
+}
+.gallery-group[open] > summary > .gallery-folder-preview { display: none; }
+.gallery-folder-preview img {
+  width: 3.4rem; max-width: calc((100% - .6rem) / 3); height: 2.85rem;
+  object-fit: contain; border-radius: .2rem; background: var(--pale, #f4f3f1);
+}
 .gallery-accession-label {
   display: block; padding: .2rem .45rem; color: var(--muted); font-size: .75rem; font-variant-numeric: tabular-nums;
 }

@@ -29,7 +29,8 @@ const galleryDisplayKey = "kcua-gallery-display";
 const galleryFieldKeys = Object.keys(galleryFields);
 const galleryFontRange = {min: 8, max: 48};
 const accessionLengths = {parent: 5, branch: 8, detail: 12};
-const collapsedGalleryGroups = new Set();
+const galleryFolderModes = ["open", "parent", "closed"];
+const galleryFolderOverrides = new Map();
 let galleryDefaults = galleryDisplaySettings();
 let galleryDisplay = galleryDefaults;
 
@@ -60,6 +61,8 @@ function galleryDisplaySettings(saved, defaults) {
     placement: ["overlay", "separate"].includes(saved?.placement) ? saved.placement : (defaults?.placement ?? "separate"),
     showActions: boolean(saved?.showActions, defaults?.showActions ?? true),
     groupAccessions: boolean(saved?.groupAccessions, defaults?.groupAccessions ?? true),
+    // This is a browser preference, not a shared default.
+    folderMode: galleryFolderModes.includes(saved?.folderMode) ? saved.folderMode : "open",
     accessionGrouping: Object.hasOwn(accessionLengths, accessionGrouping) ? accessionGrouping : defaults?.accessionGrouping ?? "parent",
     infoBackground: {
       enabled: boolean(background?.enabled, defaults?.infoBackground.enabled ?? false),
@@ -75,7 +78,7 @@ async function restoreGalleryDisplay() {
   if (catalogAPI) {
     try {
       const response = await fetch("./gallery-defaults.json", {cache: "no-cache"});
-      if (response.ok) galleryDefaults = galleryDisplaySettings(await response.json());
+      if (response.ok) galleryDefaults = galleryDisplaySettings({...await response.json(), folderMode: "open"});
     } catch { /* Keep the built-in defaults if the public file cannot be loaded. */ }
   }
   galleryDisplay = galleryDefaults;
@@ -89,6 +92,7 @@ function fillGalleryDisplayForm(settings) {
   form.elements.showActions.value = String(settings.showActions);
   form.elements.groupAccessions.checked = settings.groupAccessions;
   form.elements.accessionGrouping.value = settings.accessionGrouping;
+  form.elements.folderMode.value = settings.folderMode;
   form.elements.infoBackgroundEnabled.checked = settings.infoBackground.enabled;
   form.elements.infoBackgroundColor.value = settings.infoBackground.color;
   form.elements.infoBackgroundOpacity.value = settings.infoBackground.opacity;
@@ -114,6 +118,7 @@ function readGalleryDisplayForm(form) {
   const data = new FormData(form);
   return galleryDisplaySettings({
     placement: data.get("placement"), groupAccessions: data.has("groupAccessions"), accessionGrouping: data.get("accessionGrouping"),
+    folderMode: data.get("folderMode"),
     showActions: data.get("showActions") === "true",
     infoBackground: {
       enabled: data.has("infoBackgroundEnabled"), color: data.get("infoBackgroundColor"), opacity: Number(data.get("infoBackgroundOpacity")),
@@ -124,6 +129,11 @@ function readGalleryDisplayForm(form) {
       color: data.get(`${key}-color`),
     }])),
   });
+}
+
+function readSharedGalleryDisplayForm(form) {
+  const {folderMode, ...sharedSettings} = readGalleryDisplayForm(form);
+  return sharedSettings;
 }
 
 function bindGalleryFieldOrder(dialog, updatePreview) {
@@ -269,6 +279,7 @@ function bindGalleryPlacementPicker() {
 }
 
 function applyGalleryDisplay(settings) {
+  if (settings.folderMode !== galleryDisplay.folderMode) galleryFolderOverrides.clear();
   galleryDisplay = settings;
   syncGalleryPlacementPicker();
   try {
@@ -282,6 +293,17 @@ function applyGalleryDisplay(settings) {
 
 function bindGalleryDisplaySettings() {
   bindGalleryPlacementPicker();
+  const grid = $("#galleryGrid");
+  grid.addEventListener("toggle", (event) => {
+    const folder = event.target;
+    if (!folder.matches?.("details[data-gallery-group-key]")) return;
+    rememberGalleryFolder(folder);
+    if (folder.open) syncGalleryFolderPreviews(folder);
+    else syncGalleryFolderPreview(folder);
+  }, true);
+  grid.addEventListener("error", (event) => {
+    if (event.target.matches?.("img[data-folder-thumb]")) event.target.hidden = true;
+  }, true);
   const dialog = $("#gallerySettingsDialog");
   const form = $("#galleryDisplayForm");
   const publish = $("#galleryPublishSettings");
@@ -316,7 +338,7 @@ function bindGalleryDisplaySettings() {
   });
   $("#copyGalleryDefaults").addEventListener("click", async () => {
     if (!form.reportValidity()) return;
-    const json = JSON.stringify(readGalleryDisplayForm(form), null, 2) + "\n";
+    const json = JSON.stringify(readSharedGalleryDisplayForm(form), null, 2) + "\n";
     try {
       await navigator.clipboard.writeText(json);
       publishStatus.textContent = "設定をコピーしました。GitHub の編集画面に貼り付けてください。";
@@ -443,12 +465,61 @@ function galleryEntries(works) {
   return galleryDisplay.groupAccessions ? groupAccessions(works, galleryDisplay.accessionGrouping) : works;
 }
 
+function galleryFolderStartsOpen(level) {
+  return galleryDisplay.folderMode === "open"
+    || (galleryDisplay.folderMode === "parent" && level === "parent");
+}
+
+function rememberGalleryFolder(folder) {
+  if (folder.dataset.galleryGroupMode !== galleryDisplay.folderMode) return;
+  const key = folder.dataset.galleryGroupKey;
+  if (folder.open === galleryFolderStartsOpen(folder.dataset.level)) galleryFolderOverrides.delete(key);
+  else galleryFolderOverrides.set(key,folder.open);
+}
+
 function rememberGalleryGroupToggles(grid) {
-  for (const group of grid.querySelectorAll("details[data-gallery-group-key]")) {
-    const key = group.dataset.galleryGroupKey;
-    if (group.open) collapsedGalleryGroups.delete(key);
-    else collapsedGalleryGroups.add(key);
+  for (const folder of grid.querySelectorAll("details[data-gallery-group-key]")) rememberGalleryFolder(folder);
+}
+
+function syncGalleryFolderPreview(folder) {
+  if (folder.open) return;
+  // Do not load previews in descendants of a closed folder.
+  for (let parent = folder.parentElement?.closest("details[data-gallery-group-key]"); parent; parent = parent.parentElement?.closest("details[data-gallery-group-key]")) {
+    if (!parent.open) return;
   }
+  for (const image of folder.querySelectorAll(":scope > summary img[data-folder-src]")) {
+    image.src = image.dataset.folderSrc;
+    delete image.dataset.folderSrc;
+  }
+}
+
+function syncGalleryFolderPreviews(grid) {
+  for (const folder of grid.querySelectorAll("details[data-gallery-group-key]:not([open])")) syncGalleryFolderPreview(folder);
+}
+
+function galleryFolderPreview(group) {
+  const images = [];
+  function add(work) {
+    if (work.image && !images.some(entry => entry.image === work.image)) images.push(work);
+  }
+  // Prefer different branches when a parent groups several, then fill remaining slots.
+  for (const work of group.items) {
+    if (images.length >= 3) break;
+    if (work.items) {
+      const representative = work.items.find(w => w.image && !images.some(entry => entry.image === w.image));
+      if (representative) add(representative);
+    } else add(work);
+  }
+  for (const work of group.items) {
+    if (images.length >= 3) break;
+    for (const child of work.items || [work]) {
+      if (images.length >= 3) break;
+      add(child);
+    }
+  }
+  if (!images.length) return "";
+  return `<span class="gallery-folder-preview" aria-hidden="true">${images.map((work) =>
+    `<img data-folder-thumb data-folder-src="${escape(work.image)}" alt="" loading="lazy" decoding="async" width="64" height="54">`).join("")}</span>`;
 }
 
 // These headings summarize catalog entries, not the current search results or official group names.
@@ -590,7 +661,8 @@ function galleryGroupMarkup(group, cards = "") {
   const tag = collapsible ? "details" : "section";
   const heading = collapsible ? "summary" : "header";
   const key = `${state.route}:${level}:${id}`;
-  const attrs = collapsible ? ` data-gallery-group-key="${key}"${collapsedGalleryGroups.has(key) ? "" : " open"}`
+  const opened = galleryFolderOverrides.get(key) ?? galleryFolderStartsOpen(level);
+  const attrs = collapsible ? ` data-gallery-group-key="${key}" data-gallery-group-mode="${galleryDisplay.folderMode}"${opened ? " open" : ""}`
     : ` aria-labelledby="galleryGroup-${id}"`;
   const label = collapsible ? `<span class="gallery-group-title">${title}</span>`
     : `<h3 class="gallery-group-title" id="galleryGroup-${id}" tabindex="-1">${title}</h3>`;
@@ -600,6 +672,7 @@ function galleryGroupMarkup(group, cards = "") {
       ${provisional ? `<span class="gallery-group-provisional gallery-group-title"><small class="gallery-group-context">仮題：</small>${escape(provisional)}</span>` : ""}
       ${context ? `<small class="gallery-group-context">${context}</small>` : ""}
       <small class="gallery-group-count">${number.format(count)}件</small>
+      ${collapsible ? galleryFolderPreview(group) : ""}
     </${heading}>
     <div class="gallery-group-items">${cards}</div>
   </${tag}>`;
@@ -615,6 +688,7 @@ function renderGalleryCards(grid, entries, appendFrom) {
   const markup = entries.slice(appendFrom).map((entry, index) => galleryCardMarkup(entry, appendFrom + index)).join("");
   if (appendFrom) grid.insertAdjacentHTML("beforeend", markup);
   else grid.innerHTML = markup;
+  syncGalleryFolderPreviews(grid);
 }
 
 function renderGalleryDimensions(grid, entries, key = `gallery:${state.route}`) {
@@ -642,4 +716,5 @@ function renderGalleryDimensions(grid, entries, key = `gallery:${state.route}`) 
       renderGalleryDimensions(host.querySelector(".gallery-group-items"), section.items, `${key}:group:${section.id}`);
     }
   });
+  syncGalleryFolderPreviews(grid);
 }
