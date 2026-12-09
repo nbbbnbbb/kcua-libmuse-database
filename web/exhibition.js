@@ -285,6 +285,79 @@ function bindWallMeasurements(panel) {
   },true);
 }
 
+// A session-only checkpoint remains separate from named drafts and public plans.
+const wallWorkingKey = () => wallStore() + ":working";
+let wallWorkingTimer = null;
+let wallWorkingScroll = [0, 0];
+function wallWriteWorkingState() {
+  clearTimeout(wallWorkingTimer);wallWorkingTimer=null;
+  const p=wallPlanner.plan;
+  if (!p) return;
+  const host=$("#exhibitionWalls");
+  if (state.route === "exhibition" && !$("#exhibitionPanel").hidden) {
+    wallWorkingScroll=[host.scrollLeft,host.scrollTop];
+  }
+  // Keep an in-progress name even when the editor is temporarily blank.
+  const plan=wallName(p.name,100) ? p : {...p,name:"無題の展示案"};
+  if (!wallValidate(plan)) return;
+  const snap=$("#exhibitionArtworkSnap"), tolerance=$("#exhibitionArtworkSnapTolerance");
+  const working={
+    plan,name:p.name,dirty:wallPlanner.dirty,zoom:wallPlanner.zoom,
+    selectedWall:wallPlanner.selectedWall,selectedItem:wallPlanner.selectedItem,
+    source:wallPlanner.source,pending:wallPlanner.pending,scroll:wallWorkingScroll,
+    wallSnap:$("#exhibitionSnap").checked,artSnap:snap.checked,tolerance:tolerance.value,
+    measure:{enabled:wallMeasureMode.enabled,kind:wallMeasureMode.kind,
+      wall:wallMeasureMode.wall,first:wallMeasureMode.first}
+  };
+  try {sessionStorage.setItem(wallWorkingKey(),JSON.stringify(working));}
+  catch { /* Editing and regular draft saving work without session storage. */ }
+}
+function wallScheduleWorkingState() {
+  clearTimeout(wallWorkingTimer);
+  wallWorkingTimer=setTimeout(wallWriteWorkingState,100);
+}
+function wallRestoreWorkingState() {
+  let active;
+  try {active=JSON.parse(sessionStorage.getItem(wallWorkingKey()) || "null");}
+  catch {return false;}
+  if (!active || !wallValidate(active.plan)) return false;
+  wallPlanner.plan=active.plan;
+  if (typeof active.name === "string" && active.name.length <= 100 && !active.name.includes("\0")) wallPlanner.plan.name=active.name;
+  wallPlanner.dirty=active.dirty === true;
+  if (wallInt(active.zoom,40,250)) wallPlanner.zoom=active.zoom;
+  const wall=wallFind(active.selectedWall);
+  if (wall) {
+    wallPlanner.selectedWall=wall.id;
+    if (wall.items.some((i)=>i.id===active.selectedItem)) wallPlanner.selectedItem=active.selectedItem;
+  }
+  if (wallId(active.source)) wallPlanner.source=active.source;
+  const work=active.pending?.work;
+  const item=active.pending?.item;
+  if (wallWorkId(work) && wallWork(work)) wallPlanner.pending={work};
+  if (wallId(item) && wallLocate(item).i) wallPlanner.pending={item};
+  if (Array.isArray(active.scroll) && active.scroll.length===2 &&
+      active.scroll.every((n)=>Number.isFinite(n) && n>=0)) wallWorkingScroll=active.scroll;
+  if (typeof active.wallSnap==="boolean") $("#exhibitionSnap").checked=active.wallSnap;
+  const snap=$("#exhibitionArtworkSnap"), tolerance=$("#exhibitionArtworkSnapTolerance");
+  snap.checked=active.artSnap===true;
+  tolerance.disabled=!snap.checked;
+  if (typeof active.tolerance==="string" && (active.tolerance==="" ||
+      /^\d{1,4}$/.test(active.tolerance))) tolerance.value=active.tolerance;
+  const measure=active.measure;
+  if (measure?.enabled===true) {
+    wallMeasureMode.enabled=true;
+    wallMeasureMode.kind=wallMeasureKinds.includes(measure.kind)?measure.kind:"auto";
+    $("#exhibitionMeasureKind").value=wallMeasureMode.kind;
+    const measured=wallFind(measure.wall);
+    const point=measure.first;
+    if (measured && point && wallSafeMeasurement({id:wallUuid(),kind:"line",a:point,b:point},measured,new Set())) {
+      wallMeasureMode.wall=measured.id;wallMeasureMode.first=point;
+    }
+    wallMeasurementSync();
+  }
+  return true;
+}
+
 function wallRead() {
   try { const a = JSON.parse(localStorage.getItem(wallStore()) || "[]"); return Array.isArray(a) ? a.filter(wallValidate) : []; }
   catch { return []; }
@@ -605,8 +678,8 @@ function wallRenderBoards() {
 function wallRenderSources() {
   wallEnsureLinkedWorks();
   const opts=[["candidates","検討候補"],...state.lists.map((l)=>[l.id,l.name])];
-  if(!opts.some(([id])=>id===wallPlanner.source))wallPlanner.source="candidates";
-  $("#exhibitionSource").innerHTML=options(opts,wallPlanner.source);
+  if(listView.loaded && !opts.some(([id])=>id===wallPlanner.source))wallPlanner.source="candidates";
+  $("#exhibitionSource").innerHTML=options(opts,opts.some(([id])=>id===wallPlanner.source)?wallPlanner.source:"candidates");
   const list=state.lists.find((l)=>l.id===wallPlanner.source);
   const works=list?(list.works||[]).map(wallWork).filter(Boolean):state.works.filter((w)=>noteOf(w.id).shortlisted);
   const host = $("#exhibitionWorks");
@@ -630,10 +703,26 @@ function wallRenderSaved() {
 }
 function wallOwnerKey(id) { try {return localStorage.getItem(wallKey(id));} catch {return null;} }
 function renderExhibition() {
-  if(!wallPlanner.plan){wallPlanner.saved=wallRead(); wallPlanner.plan=wallNewPlan(); wallInitializePositions(wallPlanner.plan);}
+  let recovered=false;
+  if (!wallPlanner.plan) {
+    wallPlanner.saved=wallRead();
+    recovered=wallRestoreWorkingState();
+    if (!recovered) wallPlanner.plan=wallNewPlan();
+    wallInitializePositions(wallPlanner.plan);
+  }
   $("#exhibitionName").value=wallPlanner.plan.name; $("#exhibitionZoom").value=wallPlanner.zoom;
   wallRenderSources(); wallRenderBoards(); wallRenderSaved();
-  if(!listView.loaded&&!listView.refresh) refreshLists()?.then(()=>{if(state.route==="exhibition")wallRenderSources();});
+  if (recovered) {
+    const host=$("#exhibitionWalls");
+    const scroll=[...wallWorkingScroll];
+    requestAnimationFrame(()=>{
+      if(state.route==="exhibition") host.scrollTo(...scroll);
+    });
+    if (wallPlanner.dirty) wallStatus("このタブの作業中の案を復元しました。必要に応じて下書きとして保存できます。");
+  }
+  if (!listView.loaded) (listView.refresh || refreshLists())?.then(()=>{
+    if(state.route==="exhibition")wallRenderSources();
+  });
   if(catalogAPI && !wallPlanner.checked) wallRefreshCloud();
 }
 function wallOpen(plan) {
@@ -646,6 +735,7 @@ function wallOpen(plan) {
   wallPlanner.dirty = false;
   wallMeasurementReset();
   renderExhibition();
+  wallWriteWorkingState();
   return true;
 }
 function wallExport() {
@@ -816,6 +906,16 @@ function bindExhibition() {
  bindWallMeasurements(panel);
  bindWallMovement($("#exhibitionWalls"));
  bindWallWorkPreview(panel);
+ for (const type of ["click","input","change","drop","pointerup","keydown"]) {
+   panel.addEventListener(type,wallScheduleWorkingState,true);
+ }
+ $("#exhibitionWalls").addEventListener("scroll",wallScheduleWorkingState,{passive:true});
+ // Flush before a menu click can hide the planner and when a document is replaced.
+ document.addEventListener("click",(e)=>{
+   if (state.route==="exhibition" && e.target.closest("[data-route]")) wallWriteWorkingState();
+ },true);
+ window.addEventListener("pagehide",wallWriteWorkingState);
+ document.addEventListener("visibilitychange",()=>{if(document.hidden)wallWriteWorkingState();});
  panel.addEventListener("input",(e)=>{
    if(e.target.id==="exhibitionName"){wallPlanner.plan.name=e.target.value;wallPlanner.dirty=true;}
    if(e.target.id==="exhibitionZoom"){wallPlanner.zoom=e.target.valueAsNumber;$("#exhibitionWalls").style.setProperty("--wall-scale",wallPlanner.zoom/1000+"px");}
