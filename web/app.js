@@ -26,7 +26,7 @@ const featured = ["137620165000", "201880001000", "114240001000", "116030001000"
 const pageSize = 32;
 const filterFields = ["search", "sort", "scope", "yearFrom", "yearTo", "tagQuery", "artistFilter"];
 const galleryRoutes = ["gallery", "shortlist", "quarantine"];
-const catalogRoutes = [...galleryRoutes, "compare", "timeline", "relations", "lists", "exhibition"];
+const catalogRoutes = [...galleryRoutes, "compare", "timeline", "relations", "lists", "exhibition", "history"];
 const mainTags = ["動物", "人物", "風景", "植物", "仏教", "建築", "文様", "道具", "芸能", "京都",
   "写生", "模写", "図案", "墨画", "屏風"];
 const blankNote = {shortlisted: false, tags: [], note: ""};
@@ -135,6 +135,7 @@ function searchLink(route) {
     }
     add("category", state.category !== "すべて" ? state.category : "");
     add("images", $("#imagesOnly").checked ? "1" : "");
+    add("exhibited", $("#exhibitedOnly").checked ? "1" : "");
   }
   for (const key of [...filters.selectedTags.keys()].filter((key) => publicTagLabels.has(key)).slice(0, 32)) {
     params.append("tag", publicTagLabels.get(key));
@@ -185,6 +186,7 @@ function restoreSearchLink(route) {
     $("#yearTo").value = sharedYear(params.get("to"));
     $("#sort").value = [...$("#sort").options].some((item) => item.value === sort) ? sort : "recommended";
     $("#imagesOnly").checked = params.get("images") === "1";
+    $("#exhibitedOnly").checked = params.get("exhibited") === "1";
     $("#extraFilters").hidden = !($("#scope").value || $("#artistFilter").value || $("#yearFrom").value || $("#yearTo").value);
     $("#moreFilters").setAttribute("aria-expanded", !$("#extraFilters").hidden);
     state.category = category;
@@ -489,17 +491,42 @@ function filteredGallery() {
   const hasRange = Number.isFinite(from) || Number.isFinite(to);
   const sort = $("#sort").value;
   const selected = [...state.selectedTags.keys()];
+  const relevance = new Map();
+  const rankSearch = sort === "relevance" && terms.length;
   const filtered = gallerySet().filter((work) =>
     (state.category === "すべて" || work.groups.includes(state.category)) &&
     (!scope || work.scopes.includes(scope)) &&
     (!artist || catalogArtistKey(work.artist) === artist) &&
     (!$("#imagesOnly").checked || hasImage(work)) &&
+    (!$("#exhibitedOnly").checked || historyByWork?.has(work.id)) &&
     (!hasRange || (work.first_year !== null &&
       (!Number.isFinite(from) || work.last_year >= from) &&
       (!Number.isFinite(to) || work.first_year <= to))) &&
     matchesText(work, terms) && matchesTags(work, selected));
   if (Number.isFinite(from) && Number.isFinite(to) && from > to) return [];
+  if (rankSearch) {
+    const phrase = terms.join(" ");
+    for (const w of filtered) {
+      const title = normalized(w.title || "");
+      const artist = normalized(w.artist || "");
+      const id = normalized(w.id);
+      const score = (title === phrase || id === phrase ? 150 : 0) +
+        terms.reduce((total, term) => total + (id === term ? 36 :
+          title.startsWith(term) ? 24 : title.includes(term) ? 16 :
+          artist.includes(term) ? 9 : 1), 0);
+      relevance.set(w.id, score);
+    }
+  }
+  const area = (w) => Number.isFinite(w.width) && Number.isFinite(w.height) && w.width > 0 && w.height > 0
+    ? w.width * w.height : 0;
   return filtered.sort((a, b) => {
+    if (sort === "area") return area(b) - area(a) || firstRank(a) - firstRank(b) || a.id.localeCompare(b.id);
+    if (rankSearch) return relevance.get(b.id) - relevance.get(a.id) || firstRank(a) - firstRank(b) || a.id.localeCompare(b.id);
+    if (sort === "exhibit-most" || sort === "exhibit-fewest") {
+      const ac = historyByWork?.get(a.id)?.size || 0;
+      const bc = historyByWork?.get(b.id)?.size || 0;
+      return Number(!ac) - Number(!bc) || (sort === "exhibit-most" ? bc - ac : ac - bc) || a.id.localeCompare(b.id);
+    }
     if (sort === "source") return a.id.localeCompare(b.id);
     if (sort === "artist") return (a.artist || "\uffff").localeCompare(b.artist || "\uffff", "ja");
     if (sort === "oldest") return (a.first_year ?? Infinity) - (b.first_year ?? Infinity);
@@ -510,6 +537,12 @@ function filteredGallery() {
 }
 
 function renderGallery() {
+  if (galleryNeedsExhibitionHistory() && !historyByWork) {
+    ensureGalleryHistoryFilter();
+    return;
+  }
+  $("#exhibitedStatus").textContent = "";
+
   const list = gallerySet();
   const filtered = filteredGallery();
   renderTagFilters(filtered);
@@ -601,7 +634,7 @@ async function setCompare(order) {
 }
 
 function visibleWork(id) {
-  return state.byId.get(id) || (["quarantine", "lists", "exhibition"].includes(state.route) ? state.quarantineById.get(id) : undefined);
+  return state.byId.get(id) || (["quarantine", "lists", "exhibition", "history"].includes(state.route) ? state.quarantineById.get(id) : undefined);
 }
 
 function openDetail(id) {
@@ -639,6 +672,7 @@ function openDetail(id) {
         <div class="tag-list" aria-label="目録タグ">${[...work.catalogTags.values()].map(browseTag).join("")}</div></div>` : ""}
       <dl>${fields.filter(([, value]) => display(value, "")).map(([label, value]) =>
         `<dt>${label}</dt><dd>${label === "制作年" ? catalogDateLink(work) : escape(value)}</dd>`).join("")}</dl>
+      <section class="history-detail" aria-label="資料館展示履歴"><h3>資料館展示履歴</h3><div id="workExhibitionHistory" class="hint">読み込み中…</div></section>
       ${isolated ? '<p class="hint">隔離資料</p>' : ""}
       <div class="toolbar">
         ${isolated ? "" : `
@@ -656,6 +690,7 @@ function openDetail(id) {
       </form>` : ""}
     </div>
   </div>`;
+  updateWorkExhibitionHistory(id, $("#workExhibitionHistory"));
   if (!$("#detailDialog").open) $("#detailDialog").showModal();
 }
 
@@ -1385,6 +1420,7 @@ function renderRoute(view) {
   if (panel === "timeline") renderTimeline(false);
   if (panel === "relations") renderRelations();
   if (panel === "exhibition") renderExhibition();
+  if (panel === "history") renderExhibitionHistory();
   if (panel === "lists") {
     renderLists();
     if (previousRoute !== route && (catalogAPI || previousRoute)) refreshLists();
@@ -1401,6 +1437,7 @@ function applyFilters(replace = false) {
 function clearGalleryFilters() {
   for (const id of ["search", "scope", "yearFrom", "yearTo", "tagQuery", "artistFilter"]) $(`#${id}`).value = "";
   $("#imagesOnly").checked = false;
+  $("#exhibitedOnly").checked = false;
   $("#sort").value = "recommended";
   state.category = "すべて";
   state.selectedTags.clear();
@@ -1547,7 +1584,7 @@ function handleChange(event) {
   const input = event.target;
   updateDimensionControl(input);
   if (input.id.endsWith("DimensionScale") || input.id.endsWith("DisplaySize")) saveDimensions();
-  if (["imagesOnly", "sort", "scope", "yearFrom", "yearTo"].includes(input.id)) applyFilters();
+  if (["imagesOnly", "exhibitedOnly", "sort", "scope", "yearFrom", "yearTo"].includes(input.id)) applyFilters();
   if (state.route === "timeline") {
     handleTimelineChange(input);
     if (["chronoStep", "chronoGroup", "chronoImages", "chronoRanges", "chronoPriority"].includes(input.id)) syncSearchLink();
@@ -1750,6 +1787,7 @@ async function initialize() {
   $("#appMessage").hidden = true;
   updateCounts();
   bindEvents();
+  bindExhibitionHistory();
   activateView();
 }
 

@@ -18,6 +18,7 @@
   <script src="./list-export.js" defer></script>
   <script src="./lists.js" defer></script>
   <script src="./exhibition.js" defer></script>
+  <script src="./exhibition-history.js" defer></script>
   <script src="./view-history.js" defer></script>
   <script src="./app.js" defer></script>
 </head>
@@ -33,6 +34,7 @@
         <a href="#shortlist" data-route="shortlist"><span aria-hidden="true">◇</span><span class="route-label">検討候補</span><b id="shortlistCount"></b></a>
         <a href="#lists" data-route="lists"><span aria-hidden="true">☰</span><span class="route-label">リスト</span></a>
         <a href="#compare" data-route="compare"><span aria-hidden="true">◫</span><span class="route-label">寸法比較</span><b id="compareCount"></b></a>
+        <a href="#history" data-route="history"><span aria-hidden="true">▧</span><span class="route-label">資料館展示履歴</span></a>
         <a href="#exhibition" data-route="exhibition"><span aria-hidden="true">▤</span><span class="route-label">展示設計</span></a>
         <a href="#timeline" data-route="timeline"><span aria-hidden="true">▥</span><span class="route-label">年表</span></a>
         <a href="#relations" data-route="relations"><span aria-hidden="true">⌘</span><span class="route-label">作品の関係</span></a>
@@ -64,6 +66,8 @@
         <div class="filters">
           <label class="search"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="作品名・作者・資料番号・タグで検索" aria-label="作品名・作者・資料番号・タグで検索"></label>
           <label class="checkbox"><input type="checkbox" id="imagesOnly">画像あり</label>
+          <label class="checkbox"><input type="checkbox" id="exhibitedOnly">出品履歴あり</label>
+          <span id="exhibitedStatus" class="hint" role="status"></span>
           <label class="select-label"><span class="sr-only">並べ替え</span>
             <select id="sort">
               <option value="recommended">おすすめ順</option>
@@ -72,6 +76,10 @@
               <option value="newest">制作年が新しい順</option>
               <option value="artist">作者名順</option>
               <option value="measured">寸法がわかる資料を優先</option>
+              <option value="area">面積が大きい順</option>
+              <option value="relevance">検索に近い順</option>
+              <option value="exhibit-most">出品回数が多い順（収録分）</option>
+              <option value="exhibit-fewest">出品回数が少ない順（収録分）</option>
             </select>
           </label>
           <button type="button" id="tagFiltersToggle" class="quiet" aria-expanded="false" aria-controls="tagFilters">タグで絞り込む</button>
@@ -116,6 +124,17 @@
           <div id="compareContent"></div>
         </div>
         <div id="compareNotes"></div>
+      </section>
+      <section id="historyPanel" class="panel" hidden>
+        <h2>資料館展示履歴</h2>
+        <p id="historyCoverage" class="hint">出典：京都市立芸術大学芸術資料館。</p>
+        <div class="history-controls">
+          <label>年度<select id="historyYear"><option value="">すべての年度</option></select></label>
+          <label>展覧会・作品・作家を検索<input id="historySearch" type="search"></label>
+        </div>
+        <p id="historyResult" class="hint" role="status"></p>
+        <div id="historyRows"></div>
+        <button id="historyMore" type="button" hidden>さらに展覧会を表示</button>
       </section>
       <section id="exhibitionPanel" class="panel" hidden>
         <div class="page-heading"><h2>展示設計</h2>

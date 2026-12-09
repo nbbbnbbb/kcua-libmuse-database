@@ -15,7 +15,7 @@ function galleryViewSnapshot() {
   return {
     fields: Object.fromEntries(filterFields.map((id) => [id, $(`#${id}`).value])),
     category: state.category, shown: state.shown, tags: [...state.selectedTags],
-    imagesOnly: $("#imagesOnly").checked, extraOpen: !$("#extraFilters").hidden,
+    imagesOnly: $("#imagesOnly").checked, exhibitedOnly: $("#exhibitedOnly").checked, extraOpen: !$("#extraFilters").hidden,
     tagsOpen: !$("#tagFilters").hidden,
     collapsed: [...collapsedGalleryGroups].filter((key) => key.startsWith(`${state.route}:`)),
   };
@@ -27,6 +27,7 @@ function restoreGalleryView(route, view) {
   state.shown = view?.shown ?? pageSize;
   state.selectedTags = new Map(view?.tags);
   $("#imagesOnly").checked = Boolean(view?.imagesOnly);
+  $("#exhibitedOnly").checked = Boolean(view?.exhibitedOnly);
   $("#extraFilters").hidden = !view?.extraOpen;
   $("#moreFilters").setAttribute("aria-expanded", Boolean(view?.extraOpen));
   showTagFilters(Boolean(view?.tagsOpen));
