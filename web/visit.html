@@ -5,44 +5,52 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow, noimageindex">
   <meta name="referrer" content="no-referrer">
-  <title>会場資料室ー資料館データベース</title>
+  <title>絵を見る｜画の時代、絵の呼吸</title>
   <link rel="icon" type="image/png" sizes="32x32" href="./favicon.png">
-  <link rel="stylesheet" href="./visit.css">
-  <script src="./visit.js" defer></script>
+  <link rel="stylesheet" href="./visit.css?v=gallery-2">
+  <script src="./visit-config.js?v=gallery-2" defer></script>
+  <script src="./visit.js?v=gallery-2" defer></script>
 </head>
 <body>
-  <header class="mast">
-    <div class="shell">
-      <p class="eyebrow">景聴園　画の時代、絵の呼吸</p>
-      <h1>会場資料室</h1>
-      <p class="intro">気になった絵から、資料をたどる。京都市立芸術大学芸術資料館の公開目録を、モチーフや作家名から探せます。</p>
-    </div>
+  <header class="mast shell">
+    <div class="identity"><span class="mark" aria-hidden="true"></span><p class="eyebrow">景聴園 <span>画の時代、絵の呼吸</span></p></div>
+    <span class="edition">芸術資料館 ／ 収蔵品</span>
   </header>
   <main class="shell">
-    <section class="finder" aria-label="資料を探す">
+    <section class="heading" aria-labelledby="page-title">
+      <div><p class="kicker">COLLECTION GALLERY</p><h1 id="page-title">絵を見る</h1></div>
+      <p class="intro">気になる一枚を選ぶと、<br>大きな画像と作品情報が開きます。</p>
+    </section>
+    <nav class="gallery-controls" aria-label="ギャラリーの表示">
+      <div class="chips" id="motifs" aria-label="モチーフで探す">
+        <button type="button" data-tag="" aria-pressed="true">すべて</button>
+        <button type="button" data-tag="動物" aria-pressed="false">動物</button>
+        <button type="button" data-tag="人物" aria-pressed="false">人物</button>
+        <button type="button" data-tag="風景" aria-pressed="false">風景</button>
+        <button type="button" data-tag="植物" aria-pressed="false">植物</button>
+      </div>
+      <div class="gallery-actions"><button type="button" id="full-screen" hidden>全画面</button><button type="button" id="motion" aria-pressed="false" hidden>流れを止める</button><button type="button" id="open-finder" class="finder-toggle" aria-expanded="false" aria-controls="finder-panel">検索・絞り込み <span aria-hidden="true">＋</span></button></div>
+    </nav>
+    <section id="finder-panel" class="finder" aria-label="資料を探す" hidden>
       <form id="finder">
         <label for="q">作品名・作家名・資料番号</label>
         <div class="search"><input type="search" id="q" maxlength="120" placeholder="例：牛、雪舟、屏風" enterkeyhint="search"><button type="submit">探す</button></div>
-        <fieldset><legend>モチーフで探す</legend><div class="chips" id="motifs">
-          <button type="button" data-tag="動物" aria-pressed="false">動物</button>
-          <button type="button" data-tag="人物" aria-pressed="false">人物</button>
-          <button type="button" data-tag="風景" aria-pressed="false">風景</button>
-          <button type="button" data-tag="植物" aria-pressed="false">植物</button>
-        </div></fieldset>
         <div class="filters"><label>資料の種類<select id="group">
           <option value="">すべて</option><option value="絵手本">絵手本</option><option value="模本">模本</option><option value="卒業制作">卒業制作</option>
         </select></label><label class="image-filter"><input id="images" type="checkbox" checked>画像のある資料のみ</label><button class="text-button" id="clear-filters" type="button">条件を戻す</button></div>
       </form>
-      <p id="notice" class="notice">このページは収蔵品を探すためのものです。検索結果すべてが会場に展示されているわけではありません。</p>
     </section>
-    <div class="results-head"><h2>資料一覧</h2><p id="status" role="status" aria-live="polite">資料を読み込んでいます…</p></div>
+    <p id="status" class="result-status" role="status" aria-live="polite">資料を読み込んでいます…</p>
     <button type="button" id="retry" hidden>読み込み直す</button>
-    <div id="results" class="results"></div>
-    <button type="button" id="more" class="more" hidden>さらに表示</button>
+    <div id="results" class="results" aria-label="作品ギャラリー"></div>
+    <button type="button" id="more" class="more" hidden>さらに見る <span aria-hidden="true">↓</span></button>
   </main>
-  <footer class="shell footer">資料情報の出典：<a href="https://libmuse.kcua.ac.jp/muse/">京都市立芸術大学芸術資料館</a></footer>
+  <footer class="shell footer">
+    <p>画像・作品情報：<a href="https://libmuse.kcua.ac.jp/muse/">京都市立芸術大学芸術資料館</a></p>
+    <p>公開収蔵品からご覧いただけます。会場の出品一覧ではありません。</p>
+  </footer>
   <dialog id="detail" aria-labelledby="work-title">
-    <button type="button" id="close" class="close">閉じる</button>
+    <div class="detail-bar"><span>COLLECTION GALLERY</span><button type="button" id="close" class="close" autofocus>閉じる <span aria-hidden="true">×</span></button></div>
     <div id="detail-body"></div>
   </dialog>
   <noscript><p class="shell">資料室を開くには JavaScript を有効にしてください。</p></noscript>

@@ -1,0 +1,76 @@
+import {neon} from "@neondatabase/serverless";
+import {authorizeGalleryAdmin} from "./gallery-defaults.js";
+
+const publicOrigin = "https://nbbbnbbb.github.io";
+export function normalizeVisitSettings(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const {motion,speed,variation,direction="mixed",hover,zoom,gap,density,trim}=value;
+  const ints=[[speed,4,36],[variation,0,70],[zoom,100,135],[gap,2,16],[density,60,150]];
+  if ([motion,hover,trim].some(x=>typeof x!=="boolean") ||
+      !ints.every(([x,min,max])=>Number.isInteger(x)&&x>=min&&x<=max) ||
+      !["mixed","alternating","left","right"].includes(direction)) return null;
+  return {motion,speed,variation,direction,hover,zoom,gap,density,trim};
+}
+
+export function visitSettingsAPI(connect=neon, env=process.env) {
+  const allowedOrigin=env.VISIT_SETTINGS_ORIGIN||env.GALLERY_DEFAULTS_ORIGIN||env.SHARED_LIST_ORIGIN||publicOrigin;
+  const token=env.GALLERY_DEFAULTS_ADMIN_TOKEN;
+  const adminAvailable=typeof token==="string" && /^[\x21-\x7e]{32,256}$/.test(token);
+  return {async fetch(request) {
+    const method=request.method;
+    const headers={
+      "Access-Control-Allow-Origin":method==="GET"?"*":allowedOrigin,
+      "Cache-Control":"no-store",
+      "X-Content-Type-Options":"nosniff",
+      "X-Robots-Tag":"noindex, nofollow",
+    };
+    const respond=(data,status=200)=>Response.json(data,{status,headers});
+    const writeOrigin=request.headers.get("origin")===allowedOrigin;
+    if(method==="OPTIONS") {
+      if(!writeOrigin)return respond({error:"公開版の管理画面から操作してください。"},403);
+      return new Response(null,{status:204,headers:{...headers,
+        "Access-Control-Allow-Methods":"GET, POST, PUT, OPTIONS",
+        "Access-Control-Allow-Headers":"Authorization, Content-Type",
+        "Access-Control-Max-Age":"600"}});
+    }
+    if(!["GET","POST","PUT"].includes(method))return respond({error:"未対応の操作です。"},405);
+    if(new URL(request.url).search)return respond({error:"URLの形式を確認してください。"},400);
+    if(method!=="GET"){
+      if(!writeOrigin||!authorizeGalleryAdmin(request,token))return respond({error:"公開設定を変更する権限がありません。"},403);
+      if(method==="POST")return respond({authorized:true});
+    }
+    try {
+      const sql=connect(env.DATABASE_URL);
+      if(method==="GET"){
+        const [row]=await sql`SELECT settings, revision FROM visit_public_settings WHERE id = 1`;
+        const settings=normalizeVisitSettings(row?.settings);
+        if(row&&!settings)return respond({error:"保存された設定の形式を確認できませんでした。"},503);
+        return respond({version:1,settings,revision:row?.revision??0,adminAvailable});
+      }
+      if(request.headers.get("content-type")?.split(";")[0].trim().toLowerCase()!=="application/json")
+        return respond({error:"設定はJSONで送信してください。"},415);
+      if(Number(request.headers.get("content-length"))>2048)return respond({error:"設定が大きすぎます。"},413);
+      const raw=await request.text();
+      if(raw.length>2048)return respond({error:"設定が大きすぎます。"},413);
+      let data;
+      try {data=JSON.parse(raw);} catch {return respond({error:"設定の形式を確認してください。"},400);}
+      const settings=normalizeVisitSettings(data?.settings);
+      const previous=data?.revision;
+      if(data?.version!==1||!settings||!Number.isInteger(previous)||previous<0||previous>=2147483647)
+        return respond({error:"設定内容か版番号を確認してください。"},400);
+      const [row]=previous===0 ?
+        await sql`INSERT INTO visit_public_settings (id, settings, revision)
+          VALUES (1, ${JSON.stringify(settings)}::jsonb, 1)
+          ON CONFLICT (id) DO NOTHING RETURNING revision` :
+        await sql`UPDATE visit_public_settings SET settings = ${JSON.stringify(settings)}::jsonb,
+          revision = revision + 1 WHERE id = 1 AND revision = ${previous} RETURNING revision`;
+      if(!row)return respond({error:"別の設定が先に保存されました。再読み込みして内容をご確認ください。"},409);
+      return respond({version:1,settings,revision:row.revision});
+    } catch(error){
+      console.error("Visit settings unavailable",error?.code??error?.name);
+      return respond({error:"公開用の設定を利用できませんでした。"},503);
+    }
+  }};
+}
+
+export default {fetch(request){return visitSettingsAPI().fetch(request);}};

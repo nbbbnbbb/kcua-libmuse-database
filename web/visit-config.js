@@ -1,0 +1,64 @@
+"use strict";
+
+const visitDefaultSettings = Object.freeze({
+  motion:true, speed:18, variation:35, direction:"mixed", hover:true, zoom:112, gap:5, density:100, trim:true,
+});
+const visitSettingsPreviewKey = "kcua-visit-preview-v1";
+const visitSettingsEndpoint = "https://kcua-libmuse-catalog.vercel.app/api/visit-settings";
+
+function normalizeVisitSettings(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const {motion,speed,variation,direction="mixed",hover,zoom,gap,density,trim}=value;
+  const ints=[[speed,4,36],[variation,0,70],[zoom,100,135],[gap,2,16],[density,60,150]];
+  if ([motion,hover,trim].some(x=>typeof x!=="boolean") ||
+      !ints.every(([x,min,max])=>Number.isInteger(x)&&x>=min&&x<=max) ||
+      !["mixed","alternating","left","right"].includes(direction)) return null;
+  return {motion,speed,variation,direction,hover,zoom,gap,density,trim};
+}
+
+async function visitSettingsFetch(url, init = {}, ms = 3500) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), ms);
+  try {
+    const response = await fetch(url, {...init, signal:controller.signal, credentials:"omit", redirect:"error"});
+    const data = await response.json().catch(()=>null);
+    if (!response.ok || !data) {
+      const error = new Error(typeof data?.error === "string" ? data.error : "設定サービスに接続できませんでした。");
+      error.status = response.status;
+      throw error;
+    }
+    return data;
+  } finally { clearTimeout(timeout); }
+}
+
+async function bundledVisitSettings() {
+  try {
+    const data=await visitSettingsFetch("./visit-config.json?v=1", {}, 2200);
+    if (data.version===1) return normalizeVisitSettings(data.settings) || {...visitDefaultSettings};
+  } catch { /* Offline/default path still works. */ }
+  return {...visitDefaultSettings};
+}
+
+async function liveVisitSettings() {
+  try {
+    const data=await visitSettingsFetch(visitSettingsEndpoint,{cache:"no-store"},2000);
+    const valid=data.settings===null || Boolean(normalizeVisitSettings(data.settings));
+    if (data.version===1 && valid && Number.isInteger(data.revision) && data.revision>=0 &&
+        typeof data.adminAvailable==="boolean") return data;
+  } catch { /* Pages can be published before the production API supports this endpoint. */ }
+  return null;
+}
+
+async function loadVisitSettings({preview=false}={}) {
+  if(preview) {
+    try {
+      const local=JSON.parse(localStorage.getItem(visitSettingsPreviewKey)||"null");
+      if(local?.version===1) {
+        const settings=normalizeVisitSettings(local.settings);
+        if(settings) return settings;
+      }
+    } catch { /* Preview only applies to the explicit URL and is optional. */ }
+  }
+  const [bundled,live]=await Promise.all([bundledVisitSettings(),liveVisitSettings()]);
+  return normalizeVisitSettings(live?.settings)||bundled;
+}
