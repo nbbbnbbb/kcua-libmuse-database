@@ -208,6 +208,13 @@ FORMS = {
     "まくり": r"まくり",
     "立体": r"^立体",
 }
+SCROLL_SET_RULES = {
+    "双幅": r"[双雙]幅|(?:二|(?<![0-9])2)幅[対對]",
+    "三幅対": r"(?:三|(?<![0-9])3)幅[対對]",
+    "四幅対": r"(?:四|(?<![0-9])4)幅[対對]",
+}
+SCROLL_COUNT = re.compile(r"(?:仮軸|掛軸|掛幅|軸)(?:\(巻子\))?\(\s*([0-9]+)\s*[幅軸]\s*\)")
+SCROLL_COUNT_TAGS = {2: "双幅", 3: "三幅", 4: "四幅"}
 COURSES = {
     "図案": r"図案(?:科|専攻)",
     "デザイン": r"デザイン(?:科|専攻|コース)",
@@ -235,6 +242,7 @@ BROAD_SUBJECTS = tuple(tag for tag, _, _ in SUBJECTS)
 FIELD_RULES = tuple((field, compile_rules(rules)) for field, rules in (
     ("title", TITLE_TOPICS), ("technique", TECHNIQUES), ("material", MATERIALS), ("form", FORMS),
 ))
+SCROLL_SETS = compile_rules(SCROLL_SET_RULES)
 COURSE_RULES = compile_rules(COURSES)
 IMAGE_TAGS = Path(__file__).with_name("catalog_image_tags.tsv")
 
@@ -270,6 +278,10 @@ def catalog_tags(work):
     for field, rules in FIELD_RULES:
         value = subject if field == "title" else unicodedata.normalize("NFKC", work.get(field, ""))
         details.extend(tag for tag, pattern in rules if pattern.search(value))
+    form = unicodedata.normalize("NFKC", work.get("form", ""))
+    if (match := SCROLL_COUNT.fullmatch(form)) and (count := int(match[1])) > 1:
+        details.append(SCROLL_COUNT_TAGS.get(count, f"{count}幅"))
+    details.extend(tag for tag, pattern in SCROLL_SETS if pattern.search(title) or pattern.search(form))
     if "(筆法)" in title:
         details.append("運筆")
     if "(骨描)" in title:
