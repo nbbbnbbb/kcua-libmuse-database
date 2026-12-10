@@ -29,10 +29,7 @@ async function requestSharedLists(url, method, body, createdListId) {
       endpoint.searchParams.set("from", body.source);
       endpoint.searchParams.set("mode", body.mode);
     }
-    if (body?.mode !== "move") return fetchJSON(endpoint, method);
-    const key = sharedListKey(body.source);
-    if (!key) throw new Error("元の共有リストを編集する権限がありません。");
-    return fetchJSON(endpoint, method, undefined, {Authorization: `Bearer ${key}`});
+    return fetchJSON(endpoint, method);
   }
   let key = sharedListKey(id);
   if (!key && method === "POST") {
@@ -219,9 +216,7 @@ async function openListDialog({work, list, create = false, source, destination})
   $("#listPickerLabel").hidden = !destinations.length;
   $("#listTransferModeLabel").hidden = !source;
   form.elements.mode.disabled = !source;
-  form.elements.mode.value = "copy";
-  form.elements.mode.querySelector('[value="move"]').disabled = !source || !canEditList(source);
-  $("#listTransferPermission").hidden = !source || canEditList(source);
+  form.elements.mode.value = destination ? "move" : "copy";
   $("#listDialogError").hidden = true;
   form.elements.name.value = list?.name || "";
   form.elements.list.innerHTML = work ? options([
@@ -230,7 +225,7 @@ async function openListDialog({work, list, create = false, source, destination})
   ], selected?.id || "") : "";
   updateListDialog();
   dialog.showModal();
-  if (destination && canEditList(source)) form.elements.mode.focus();
+  if (destination) form.elements.mode.focus();
   else if (form.elements.name.disabled) form.elements.list.focus();
   else form.elements.name.select();
 }
@@ -318,7 +313,7 @@ function bindListTransfers() {
     drag = {source, work: row.dataset.listWork};
     event.dataTransfer.clearData();
     event.dataTransfer.setData(listDragType, drag.work);
-    event.dataTransfer.effectAllowed = "copy";
+    event.dataTransfer.effectAllowed = "move";
     for (const target of navigation.querySelectorAll("[data-select-list]")) {
       target.classList.toggle("list-drop-target", target.dataset.selectList !== source);
     }
@@ -334,7 +329,7 @@ function bindListTransfers() {
     highlight(target);
     if (!target) return;
     event.preventDefault();
-    event.dataTransfer.dropEffect = "copy";
+    event.dataTransfer.dropEffect = "move";
   });
   navigation.addEventListener("dragleave", (event) => {
     if (!navigation.contains(event.relatedTarget)) highlight(null);

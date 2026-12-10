@@ -16,7 +16,7 @@
   <script src="./gallery-display.js" defer></script>
   <script src="./gallery-defaults-cloud.js" defer></script>
   <script src="./list-export.js" defer></script>
-  <script src="./lists.js" defer></script>
+  <script src="./lists.js?v=shared-list-move-1" defer></script>
   <script src="./exhibition.js?v=measure-labels-1" defer></script>
   <script src="./exhibition-history.js" defer></script>
   <script src="./view-history.js" defer></script>
@@ -112,7 +112,7 @@
           </div>
         </div>
         <p class="hint" id="listSyncStatus" role="status"></p>
-        <p class="hint list-transfer-hint" id="listTransferHint" hidden>作品を別のリスト名へドラッグすると、移動・コピーを選べます。</p>
+        <p class="hint list-transfer-hint" id="listTransferHint" hidden>作品を別のリスト名へドラッグすると、「移動」が選ばれた状態で確認画面が開きます。</p>
         <div class="list-workspace">
           <nav id="listNavigation" class="list-navigation" aria-label="保存したリスト" hidden></nav>
           <div id="listContent"></div>
@@ -318,7 +318,6 @@
             <option value="move">移動（元のリストから外す）</option>
           </select>
         </label>
-        <p class="hint" id="listTransferPermission" hidden>移動には元のリストの編集権限が必要です。</p>
         <label class="form-stack" id="listNameLabel">リスト名
           <input name="name" id="listName" maxlength="100" autocomplete="off">
         </label>
