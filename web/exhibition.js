@@ -117,10 +117,10 @@ function wallPlacementSnap(w, item, pos, limit, omit) {
   for (const axis of wallMeasureAxes) {
     const max=wallMeasureMax(w,axis);
     const span=size[axis === "x" ? "w" : "h"];
-    let score=limit;
+    let score=Infinity;
     for (const guide of wallGuideLines(w,axis,omit)) for (const offset of [0,span/2,span]) {
       const next=guide.at-offset, dx=Math.abs(next-pos[axis]);
-      if (next>=0 && next<=max-span && dx<=limit && (dx<score || result[axis]===pos[axis])) {result[axis]=Math.round(next);score=dx;}
+      if (next>=0 && next<=max-span && dx<=limit && dx<score) {result[axis]=Math.round(next);score=dx;}
     }
   }
   return result;
@@ -256,7 +256,9 @@ function bindWallMeasurements(panel) {
       <button type="button" id="exhibitionMeasure" aria-pressed="false" aria-describedby="exhibitionMeasureHint">＋ 寸法を追加</button>
       <label>寸法線の方向<select id="exhibitionMeasureKind" disabled><option value="auto">自動（水平・垂直）</option><option value="x">水平</option><option value="y">垂直</option><option value="line">2点間の直線</option></select></label>
       <p id="exhibitionMeasureHint" class="hint" role="status">同じ壁で2点を選ぶと寸法線を表示します。</p>
-    </div><ul id="exhibitionMeasurementList" class="wall-measure-list" aria-label="選択した壁の寸法線" hidden></ul>`);
+    </div>`);
+  $("#exhibitionStatus").insertAdjacentHTML("afterend",`
+    <ul id="exhibitionMeasurementList" class="wall-measure-list" aria-label="選択した壁の寸法線" hidden></ul>`);
   $("#exhibitionArtworkSnap").addEventListener("change",(e)=>{$("#exhibitionArtworkSnapTolerance").disabled=!e.target.checked;});
   $("#exhibitionMeasureKind").addEventListener("change",(e)=>{wallMeasureMode.kind=e.target.value;});
   panel.addEventListener("pointermove",(e)=>{
@@ -620,35 +622,101 @@ function wallEditMount(input) {
   if (message) $("#exhibitionMountStatus").textContent = message;
 }
 
-function wallPlace(w, payload, x, y, rect) {
+function wallCanvasPoint(w, canvas, event) {
+  const rect=canvas.getBoundingClientRect();
+  return {
+    x:(event.clientX-rect.left)/rect.width*w.width,
+    y:(event.clientY-rect.top)/rect.height*w.height,
+  };
+}
+function wallArtworkPlacement(w, canvas, payload, event) {
   const old=wallLocate(payload.item), work=wallWork(payload.work), paper=old.i || wallSize(work);
   if (!paper) throw new Error("この作品は寸法を確認できません。");
   if (!old.i && wallPlanner.plan.walls.reduce((n,w)=>n+w.items.length,0)>=250) throw new Error("作品は250点まで配置できます。");
-  const size = wallMountedSize(paper);
-  let pos=wallPosition(w,paper,x-size.w/2,y-size.h/2);
+  const size=wallMountedSize(paper);
+  const point=event ? wallCanvasPoint(w,canvas,event) : {x:w.width/2,y:w.height/2};
+  const grab=payload.grab ?? {x:size.w/2,y:size.h/2};
+  let pos=wallPosition(w,paper,point.x-grab.x,point.y-grab.y);
   if (!pos) throw new Error("作品がこの壁に収まりません。");
-  if ($("#exhibitionArtworkSnap").checked && rect) {
+  if (event && $("#exhibitionArtworkSnap").checked) {
     const tolerance=$("#exhibitionArtworkSnapTolerance").valueAsNumber;
     if (!wallInt(tolerance,1,1000)) throw new Error("吸着の許容差は1～1000 mmの整数で入力してください。");
     pos=wallPlacementSnap(w,paper,pos,tolerance,old.i?.id);
   }
-  if (old.w && old.w!==w) wallMeasureDetach(old.w,old.i.id);
-  const item = {...(old.i || {id: wallUuid(), work: work.id, ...paper}), ...pos};
-  if(old.w) old.w.items=old.w.items.filter((i)=>i.id!==item.id);
-  w.items.push(item); return item;
+  return {old, item:{...paper,work:old.i?.work ?? work.id,...pos}};
 }
 function wallStatus(msg) { $("#exhibitionStatus").textContent=msg; }
 function wallCanvas(canvas,payload,event) {
   const w=wallFind(canvas.dataset.designWall);
   if (!w) return;
-  const rect=canvas.getBoundingClientRect();
-  const i=wallPlace(w,payload,event?(event.clientX-rect.left)/rect.width*w.width:w.width/2,
-    event?(event.clientY-rect.top)/rect.height*w.height:w.height/2,event?rect:null);
+  const {old,item}=wallArtworkPlacement(w,canvas,payload,event);
+  if (old.w) {
+    if (old.w!==w) wallMeasureDetach(old.w,item.id);
+    old.w.items=old.w.items.filter((i)=>i.id!==item.id);
+  } else {
+    item.id=wallUuid();
+  }
+  w.items.push(item);
   wallSelect(w.id);
-  wallPlanner.selectedItem = i.id;
+  wallPlanner.selectedItem = item.id;
   wallPlanner.pending=null; wallPlanner.dirty=true; wallRenderBoards(); wallRenderSources();
-  $(('[data-design-item="'+i.id+'"]'))?.focus({preventScroll:true});
+  $(`[data-design-item="${item.id}"]`)?.focus({preventScroll:true});
   wallStatus(w.name+"に配置しました。");
+}
+function bindWallArtworkDrag(panel) {
+  let payload;
+  const type="application/x-kcua-wall";
+  const preview=document.createElement("div");
+  preview.className="wall-placement-preview";
+  preview.setAttribute("aria-hidden","true");
+  // The wall preview shows the actual placement, including snap and edge limits.
+  const dragImage=document.createElement("canvas");
+  dragImage.width=dragImage.height=1;
+  const clear=()=>{ payload=null; preview.remove(); };
+
+  panel.addEventListener("dragstart",(event)=>{
+    const source=event.target.closest('[draggable="true"]');
+    if (!source) return;
+    const {designItem:item,previewWork:work}=source.dataset;
+    if (!item && !work) return;
+    if (wallMeasureMode.enabled) { event.preventDefault(); return; }
+    payload={item,work};
+    if (item) {
+      const old=wallLocate(item);
+      const point=wallCanvasPoint(old.w,source.closest("[data-design-wall]"),event);
+      payload.grab={x:point.x-old.i.x,y:point.y-old.i.y};
+    }
+    event.dataTransfer.setData(type,item ?? work);
+    event.dataTransfer.effectAllowed=item ? "move" : "copy";
+    event.dataTransfer.setDragImage(dragImage,0,0);
+  });
+  panel.addEventListener("dragover",(event)=>{
+    const canvas=event.target.closest("[data-design-wall]");
+    if (!payload || !canvas || wallMeasureMode.enabled || !event.dataTransfer.types.includes(type)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect=payload.item ? "move" : "copy";
+    try {
+      const {item}=wallArtworkPlacement(wallFind(canvas.dataset.designWall),canvas,payload,event);
+      preview.style.cssText=wallArtworkStyle(item);
+      if (preview.parentElement!==canvas) canvas.append(preview);
+    } catch {
+      preview.remove();
+    }
+  });
+  panel.addEventListener("dragleave",(event)=>{
+    const canvas=preview.parentElement;
+    if (canvas?.contains(event.target) && !canvas.contains(event.relatedTarget)) preview.remove();
+  });
+  panel.addEventListener("drop",(event)=>{
+    const canvas=event.target.closest("[data-design-wall]");
+    if (!payload || !canvas || !event.dataTransfer.getData(type)) return;
+    event.preventDefault();
+    const placement=payload;
+    clear();
+    if (wallMeasureMode.enabled) return;
+    try { wallCanvas(canvas,placement,event); } catch (error) { wallStatus(error.message); }
+  });
+  panel.addEventListener("dragend",clear);
 }
 function wallRenderBoards() {
   if (wallDrag) return;
@@ -907,6 +975,7 @@ function bindExhibition() {
  bindWallMeasurements(panel);
  bindWallMovement($("#exhibitionWalls"));
  bindWallWorkPreview(panel);
+ bindWallArtworkDrag(panel);
  for (const type of ["click","input","change","drop","pointerup","keydown"]) {
    panel.addEventListener(type,wallScheduleWorkingState,true);
  }
@@ -1038,17 +1107,6 @@ function bindExhibition() {
        card.querySelector("p").textContent=number.format(w.width)+" × "+number.format(w.height)+" mm · "+w.items.length+"点";
      }
    }catch(error){wallStatus(error.message);}
- });
- panel.addEventListener("dragstart",(e)=>{
-   const b=e.target.closest("[data-preview-work],[data-design-item]");if(!b)return;
-   if (wallMeasureMode.enabled) {e.preventDefault(); return;}
-   e.dataTransfer.setData("application/x-kcua-wall",JSON.stringify({item:b.dataset.designItem,work:b.dataset.previewWork}));
-   e.dataTransfer.effectAllowed=b.dataset.designItem?"move":"copy";
- });
- panel.addEventListener("dragover",(e)=>{if(e.target.closest("[data-design-wall]")&&e.dataTransfer.types.includes("application/x-kcua-wall"))e.preventDefault();});
- panel.addEventListener("drop",(e)=>{
-   const c=e.target.closest("[data-design-wall]"),s=e.dataTransfer.getData("application/x-kcua-wall");if(!c||!s)return;
-   e.preventDefault();if (wallMeasureMode.enabled) return;try{wallCanvas(c,JSON.parse(s),e);}catch(error){wallStatus(error.message);}
  });
  panel.addEventListener("keydown",(e)=>{
    const c=e.target.closest("[data-design-wall]");

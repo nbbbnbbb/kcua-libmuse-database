@@ -116,12 +116,21 @@
 .wall-board-surface{position:relative;width:calc(var(--wall-width)*var(--wall-scale))}
 .wall-canvas{position:relative;width:calc(var(--wall-width)*var(--wall-scale));height:calc(var(--wall-height)*var(--wall-scale));background:#fcfbf7;outline:1px solid #626b6d;overflow:hidden}
 .wall-canvas:focus-visible{outline:3px solid #437586}
-.wall-art[data-design-item] {
+.wall-art[data-design-item], .wall-placement-preview {
   position: absolute;
   left: calc(var(--x) * var(--wall-scale));
   top: calc(var(--y) * var(--wall-scale));
   width: calc(var(--w) * var(--wall-scale));
   height: calc(var(--h) * var(--wall-scale));
+}
+.wall-placement-preview {
+  z-index: 2;
+  pointer-events: none;
+  outline: 2px dashed #11556f;
+  outline-offset: -2px;
+  background: #11556f26;
+}
+.wall-art[data-design-item] {
   min-width: 0;
   min-height: 0;
   padding: 0;
