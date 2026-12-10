@@ -151,11 +151,6 @@
           <input id="exhibitionFile" type="file" accept=".json,application/json" hidden>
         </div>
         <p class="hint">下書きはこのブラウザーだけに保存します。関係者に渡すときは、書き出したファイルを直接共有してください。</p>
-        <div id="exhibitionCloud" class="exhibition-toolbar" hidden>
-          <label class="sr-only" for="exhibitionPublished">公開案を開く</label><select id="exhibitionPublished"></select>
-          <button type="button" id="exhibitionPublish">全利用者に公開</button>
-          <button type="button" id="exhibitionUnpublish">公開を取り消す</button>
-        </div>
         <div class="exhibition-layout">
           <aside class="exhibition-source">
             <label for="exhibitionSource">作品を選ぶ</label><select id="exhibitionSource"></select>
@@ -214,6 +209,11 @@
               <p class="hint" id="exhibitionMountStatus" role="status"></p>
             </fieldset>
           </div>
+        </div>
+        <div id="exhibitionCloud" class="exhibition-toolbar" hidden>
+          <label class="sr-only" for="exhibitionPublished">公開案を開く</label><select id="exhibitionPublished"></select>
+          <button type="button" id="exhibitionPublish">全利用者に公開</button>
+          <button type="button" id="exhibitionUnpublish">公開を取り消す</button>
         </div>
         <div id="exhibitionWorkPreview" class="wall-work-preview" hidden></div>
       </section>
