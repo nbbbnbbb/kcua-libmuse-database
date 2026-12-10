@@ -1,4 +1,3 @@
-import {createHash} from "node:crypto";
 import {neon} from "@neondatabase/serverless";
 
 const listId = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -42,31 +41,29 @@ function catalogHasWork(sql, work) {
   )`;
 }
 
-function createList(sql, {id, name, work, hash}) {
+function createList(sql, {id, name, work}) {
   return sql`WITH available AS (SELECT ${work}::text IS NULL OR ${catalogHasWork(sql, work)} AS found),
     created AS (
-      INSERT INTO shared_lists (id, name, edit_key_hash)
-      SELECT ${id}, ${name}, ${hash} FROM available WHERE found
+      INSERT INTO shared_lists (id, name)
+      SELECT ${id}, ${name} FROM available WHERE found
       ON CONFLICT (id) DO UPDATE SET name = shared_lists.name
-      WHERE shared_lists.edit_key_hash = EXCLUDED.edit_key_hash
       RETURNING id
     ), added AS (
       INSERT INTO shared_list_works (list_id, work)
       SELECT id, ${work} FROM created WHERE ${work}::text IS NOT NULL
       ON CONFLICT (list_id, work) DO NOTHING
     )
-    SELECT CASE WHEN NOT found THEN 'missing-work'
-      WHEN EXISTS (SELECT 1 FROM created) THEN 'ok' ELSE 'forbidden' END AS result FROM available`;
+    SELECT CASE WHEN found THEN 'ok' ELSE 'missing-work' END AS result FROM available`;
 }
 
-function changeWork(sql, {method, id, work, hash}) {
+function changeWork(sql, {method, id, work}) {
   if (method === "DELETE") {
-    return sql`WITH owned AS (
-        SELECT id FROM shared_lists WHERE id = ${id} AND edit_key_hash = ${hash} FOR UPDATE
+    return sql`WITH target AS (
+        SELECT id FROM shared_lists WHERE id = ${id} FOR UPDATE
       ), removed AS (
-        DELETE FROM shared_list_works WHERE list_id IN (SELECT id FROM owned) AND work = ${work}
+        DELETE FROM shared_list_works WHERE list_id IN (SELECT id FROM target) AND work = ${work}
       )
-      SELECT CASE WHEN EXISTS (SELECT 1 FROM owned) THEN 'ok' ELSE 'forbidden' END AS result`;
+      SELECT CASE WHEN EXISTS (SELECT 1 FROM target) THEN 'ok' ELSE 'missing-list' END AS result`;
   }
   return sql`WITH destination AS (SELECT id FROM shared_lists WHERE id = ${id} FOR UPDATE),
     available AS (SELECT ${catalogHasWork(sql, work)} AS found), added AS (
@@ -107,14 +104,12 @@ function transferWork(sql, {id, source, work, mode}) {
       ELSE 'missing-source-work' END AS result`;
 }
 
-function changeList(sql, {method, id, name, hash}) {
-  const renaming = method === "PUT";
-  const changed = renaming
+function changeList(sql, {method, id, name}) {
+  const changed = method === "PUT"
     ? sql`UPDATE shared_lists SET name = ${name} WHERE id = ${id} RETURNING id`
-    : sql`DELETE FROM shared_lists WHERE id = ${id} AND edit_key_hash = ${hash} RETURNING id`;
+    : sql`DELETE FROM shared_lists WHERE id = ${id} RETURNING id`;
   return sql`WITH changed AS (${changed})
-    SELECT CASE WHEN EXISTS (SELECT 1 FROM changed) THEN 'ok'
-      ELSE ${renaming ? "missing-list" : "forbidden"}::text END AS result`;
+    SELECT CASE WHEN EXISTS (SELECT 1 FROM changed) THEN 'ok' ELSE 'missing-list' END AS result`;
 }
 
 async function readMutation(request, query) {
@@ -173,10 +168,6 @@ export function sharedListsAPI(connect = neon, env = process.env) {
       } catch (error) {
         return reply({error: error.message}, 400, cors);
       }
-      const key = request.headers.get("Authorization")?.match(/^Bearer ([a-f0-9]{64})$/)?.[1];
-      const needsKey = method !== "PUT";
-      if (needsKey && !key) return reply({error: "共有リストを編集する権限がありません。"}, 403, cors);
-      mutation.hash = needsKey ? createHash("sha256").update(key).digest("hex") : null;
     }
     try {
       const sql = connect(env.DATABASE_URL);
@@ -188,7 +179,6 @@ export function sharedListsAPI(connect = neon, env = process.env) {
       if (result === "missing-work") return reply({error: "公開目録に資料が見つかりません。"}, 400, cors);
       if (result === "missing-list") return reply({error: "共有リストが見つかりません。リストを更新してください。"}, 404, cors);
       if (result === "missing-source-work") return reply({error: "元の共有リストに資料がありません。リストを更新してください。"}, 409, cors);
-      if (result === "forbidden") return reply({error: "共有リストを編集する権限がありません。"}, 403, cors);
       return reply({id: mutation.id, lists}, 200, cors);
     } catch (error) {
       console.error("Shared lists unavailable", error.code ?? error.name);
