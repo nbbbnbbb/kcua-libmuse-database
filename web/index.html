@@ -17,7 +17,8 @@
   <script src="./gallery-defaults-cloud.js" defer></script>
   <script src="./list-export.js" defer></script>
   <script src="./lists.js?v=open-shared-lists-1" defer></script>
-  <script src="./exhibition.js?v=artwork-drop-1" defer></script>
+  <script src="./wall-elevation-export.js" defer></script>
+  <script src="./exhibition.js?v=public-plan-links-1" defer></script>
   <script src="./exhibition-history.js" defer></script>
   <script src="./view-history.js" defer></script>
   <script src="./app.js" defer></script>
@@ -196,6 +197,16 @@
               <button type="button" data-exhibition-export="all" data-format="jpg" disabled>JPG</button>
               <button type="button" data-exhibition-export="all" data-format="csv" disabled>CSV</button>
             </div>
+            <div class="toolbar list-export" role="group" aria-label="壁面図を書き出す">
+              <label for="exhibitionElevationScope">壁面図</label>
+              <select id="exhibitionElevationScope">
+                <option value="wall">選んだ壁だけ</option>
+                <option value="all">全壁面</option>
+              </select>
+              <button type="button" data-exhibition-elevation="pdf" aria-label="壁面図をPDFで保存">PDF</button>
+              <button type="button" data-exhibition-elevation="jpg" aria-label="壁面図をJPEGで保存">JPEG</button>
+            </div>
+            <p class="hint">全壁面のPDFは壁ごとに1ページ。JPEGは複数の壁をZIPにまとめます。施工時は図中の寸法値を参照してください。</p>
             <p id="exhibitionExportStatus" class="hint" role="status" hidden></p>
             <div id="exhibitionWalls" class="exhibition-walls" aria-label="壁面一覧">
               <div id="exhibitionWallLayout" class="wall-layout"></div>
@@ -226,6 +237,7 @@
         <div id="exhibitionCloud" class="exhibition-toolbar" hidden>
           <label class="sr-only" for="exhibitionPublished">公開案を開く</label><select id="exhibitionPublished"></select>
           <button type="button" id="exhibitionPublish">全利用者に公開</button>
+          <button type="button" id="exhibitionCopyPublishedLink" hidden>公開案のリンクをコピー</button>
           <button type="button" id="exhibitionUnpublish">公開を取り消す</button>
         </div>
         <div id="exhibitionWorkPreview" class="wall-work-preview" hidden></div>

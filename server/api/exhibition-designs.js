@@ -64,7 +64,7 @@ export default {async fetch(request){
   if(m==="OPTIONS")return new Response(null,{status:204,headers:{...headers,
    "Access-Control-Allow-Methods":"GET, PUT, DELETE, OPTIONS","Access-Control-Allow-Headers":"Authorization, Content-Type","Access-Control-Max-Age":"600"}});
   const q=new URL(request.url).searchParams,id=q.get("id");let hash,plan;
-  if(m==="GET"&&q.size)return reply({error:"一覧の指定を確認してください。"},400);
+  if(m==="GET"&&q.size&&(q.size!==1||!idRe.test(id??"")))return reply({error:"展示案IDを確認してください。"},400);
   if(m!=="GET"){
     if(q.size!==1||!idRe.test(id??""))return reply({error:"展示案IDを確認してください。"},400);
     const key=request.headers.get("Authorization")?.match(/^Bearer ([a-f0-9]{64})$/)?.[1];
@@ -79,6 +79,10 @@ export default {async fetch(request){
   try {
     const sql=neon(process.env.DATABASE_URL);
     if(m==="GET"){
+     if(id){
+      const rows=await sql`SELECT document FROM public_exhibition_designs WHERE id=${id}`;
+      return rows.length?reply({design:rows[0].document}):reply({error:"この展示案は公開されていません。"},404);
+     }
      const rows=await sql`SELECT document FROM public_exhibition_designs ORDER BY updated_at DESC LIMIT 50`;
      return reply({designs:rows.map((r)=>r.document), wallCoordinates:true, mountDimensions:true, measurementAnnotations:true});
     }

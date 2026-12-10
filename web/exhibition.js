@@ -763,10 +763,51 @@ function wallRenderSources() {
     </div>`;
   }).join("") || '<p class="hint">このリストに作品がありません。</p>';
 }
+let wallPublicLinkAttempt = "";
+const wallPublicID = () => new URLSearchParams(location.hash.split("?", 2)[1] || "").get("plan");
+function wallPublicURL(id) {
+  const url=new URL(location.pathname,location.origin);
+  url.hash=id?"exhibition?plan="+id:"exhibition";
+  return url;
+}
+function wallSetPublicURL(id) {
+  wallPublicLinkAttempt=id||"";
+  if(catalogRoute()==="exhibition") updateViewURL(wallPublicURL(id),true);
+}
+function wallOpenPublished(plan) {
+  return wallOpen(wallOwnerKey(plan.id)?plan:{...plan,id:wallUuid()},plan.id);
+}
+async function wallOpenLinkedPlan() {
+  const id=wallPublicID();
+  if(!id){wallPublicLinkAttempt="";return;}
+  if(wallPublicLinkAttempt===id)return;
+  wallPublicLinkAttempt=id;
+  if(!wallId(id)){wallStatus("公開案のリンクを確認してください。");return;}
+  if(!catalogAPI){wallStatus("この環境では公開案を読み込めません。");return;}
+  const active=()=>catalogRoute()==="exhibition"&&wallPublicID()===id&&wallPublicLinkAttempt===id;
+  try{
+    const url=new URL("./exhibition-designs",catalogAPI);
+    const direct=new URL(url);direct.searchParams.set("id",id);
+    let plan;
+    const response=await fetch(direct);
+    if(response.ok)plan=(await response.json()).design;
+    else if(response.status===400 || response.status===405){
+      // Older deployments only serve the latest public plans as an unfiltered list.
+      plan=(await fetchJSON(url)).designs?.find((p)=>p.id===id);
+    }else if(response.status!==404)throw new Error("公開案を読み込めません。");
+    if(!active())return;
+    if(!wallValidate(plan)||plan.id!==id){wallStatus("公開案が見つかりません。公開が取り消されたか、共有先が未更新の可能性があります。");return;}
+    if(!wallOpenPublished(plan)){wallSetPublicURL(null);wallRenderSaved();}
+  }catch{
+    if(active())wallStatus("公開案を読み込めませんでした。再読み込みしてお試しください。");
+  }
+}
+
 function wallRenderSaved() {
   $("#exhibitionSaved").innerHTML=options([["","下書きを開く"],...wallPlanner.saved.map((p)=>[p.id,p.name])],"");
   $("#exhibitionDelete").disabled=!wallPlanner.saved.some((p)=>p.id===wallPlanner.plan.id);
   $("#exhibitionCloud").hidden=!wallPlanner.online;
+  $("#exhibitionCopyPublishedLink").hidden=!wallId(wallPublicID())||wallPlanner.activePublicId!==wallPublicID();
   $("#exhibitionPublished").innerHTML=options([["","公開案を開く"],...wallPlanner.cloud.map((p)=>[p.id,p.name])],"");
   $("#exhibitionUnpublish").disabled=!wallPlanner.cloud.some((p)=>p.id===wallPlanner.plan.id)||!wallOwnerKey(wallPlanner.plan.id);
 }
@@ -793,9 +834,12 @@ function renderExhibition() {
     if(state.route==="exhibition")wallRenderSources();
   });
   if(catalogAPI && !wallPlanner.checked) wallRefreshCloud();
+  void wallOpenLinkedPlan();
 }
-function wallOpen(plan) {
+function wallOpen(plan,publicId=null) {
   if(wallPlanner.dirty && !confirm("未保存の変更を破棄して開きますか？"))return false;
+  if(publicId||wallPublicID())wallSetPublicURL(publicId);
+  wallPlanner.activePublicId=publicId;
   wallPlanner.plan = structuredClone(plan);
   wallInitializePositions(wallPlanner.plan);
   wallPlanner.selectedWall = "";
@@ -898,6 +942,10 @@ async function wallPublish(remove) {
   if(!key)throw new Error("編集キーがこのブラウザーにありません。");
   const url=new URL("./exhibition-designs",catalogAPI);url.searchParams.set("id",p.id);
   await fetchJSON(url,remove?"DELETE":"PUT",remove?undefined:p,{Authorization:"Bearer "+key});
+  if(wallPlanner.plan.id===p.id&&catalogRoute()==="exhibition"){
+    wallPlanner.activePublicId=remove?null:p.id;
+    wallSetPublicURL(wallPlanner.activePublicId);
+  }
   await wallRefreshCloud();
   wallStatus(remove?"公開を取り消しました。":"公開版の利用者に展示案を公開しました。");
 }
@@ -998,6 +1046,13 @@ function bindExhibition() {
  panel.addEventListener("click",async(e)=>{
    const b=e.target.closest("button"), c=e.target.closest("[data-design-wall]");
    try {
+    if(b?.id==="exhibitionCopyPublishedLink"){
+      const id=wallPublicID();
+      if(!wallId(id)||wallPlanner.activePublicId!==id)return;
+      try{await navigator.clipboard.writeText(wallPublicURL(id).href);wallStatus("公開案のリンクをコピーしました。");}
+      catch{wallStatus("コピーできませんでした。アドレス欄のURLをコピーしてください。");}
+      return;
+    }
     if(b?.id==="exhibitionMeasure") {
       wallPlanner.pending=null;wallRenderSources();wallRenderMountControls();wallHidePreview();
       wallMeasurementReset(!wallMeasureMode.enabled);
@@ -1046,6 +1101,7 @@ function bindExhibition() {
       wallPlanner.saved=saved;wallPlanner.dirty=false;wallOpen(wallNewPlan());wallStatus("下書きを削除しました。");
     } else if(b?.id==="exhibitionDownload")wallExport();
     else if(b?.dataset.exhibitionExport)await wallExportArtworkList(b);
+    else if(b?.dataset.exhibitionElevation)await exportExhibitionElevation(b.dataset.exhibitionElevation,$("#exhibitionElevationScope").value);
     else if(b?.id==="exhibitionUpload")$("#exhibitionFile").click();
     else if(["exhibitionPublish","exhibitionUnpublish"].includes(b?.id)){
       b.disabled=true;try{await wallPublish(b.id==="exhibitionUnpublish");}finally{b.disabled=false;wallRenderSaved();}
@@ -1067,7 +1123,8 @@ function bindExhibition() {
      }
      if(a.id==="exhibitionSaved"||a.id==="exhibitionPublished"){
        const p=(a.id==="exhibitionSaved"?wallPlanner.saved:wallPlanner.cloud).find((p)=>p.id===a.value);
-       if(p)wallOpen(a.id==="exhibitionPublished"&&!wallOwnerKey(p.id)?{...p,id:wallUuid()}:p);a.value="";return;
+       if(p){if(a.id==="exhibitionPublished")wallOpenPublished(p);else wallOpen(p);}
+       a.value="";return;
      }
      if(a.id==="exhibitionFile"){
        const f=a.files[0];try{
