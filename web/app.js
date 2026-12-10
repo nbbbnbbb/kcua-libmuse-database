@@ -24,7 +24,8 @@ const categories = ["すべて", "絵手本", "模本", "卒業制作", "日本�
 const featured = ["137620165000", "201880001000", "114240001000", "116030001000",
   "201940001000", "114730001000", "116040001000", "201930001000"];
 const pageSize = 32;
-const filterFields = ["search", "sort", "scope", "yearFrom", "yearTo", "tagQuery", "artistFilter"];
+const sizeFilterFields = ["heightMin", "heightMax", "widthMin", "widthMax"];
+const filterFields = ["search", "sort", "scope", "yearFrom", "yearTo", "tagQuery", "artistFilter", ...sizeFilterFields];
 const galleryRoutes = ["gallery", "shortlist", "quarantine"];
 const catalogRoutes = [...galleryRoutes, "compare", "timeline", "relations", "lists", "exhibition", "history"];
 const mainTags = ["動物", "人物", "風景", "植物", "仏教", "建築", "文様", "道具", "芸能", "京都",
@@ -66,6 +67,11 @@ const publicTagLabels = new Map();
 const galleryLinkFields = {q: "search", artist: "artistFilter", collection: "scope", from: "yearFrom", to: "yearTo", sort: "sort"};
 const sharedYear = (value) => /^\d{1,4}$/.test(value || "") && Number(value) > 0 ? String(Number(value)) : "";
 const sharedText = (value) => Array.from((value || "").trim()).slice(0, 240).join("");
+
+function sizeBoundText(value) {
+  const text = normalized(value).trim();
+  return /^(?:\d+(?:\.\d*)?|\.\d+)$/.test(text) && Number.isFinite(Number(text)) ? text : "";
+}
 
 const catalogArtistKey = (name) => normalized(name).trim().replace(/\s+/g, " ");
 
@@ -133,6 +139,7 @@ function searchLink(route) {
         key === "from" || key === "to" ? sharedYear(value) :
         key === "sort" && value === "recommended" ? "" : value);
     }
+    for (const id of sizeFilterFields) add(id, sizeBoundText($(`#${id}`).value));
     add("category", state.category !== "すべて" ? state.category : "");
     add("images", $("#imagesOnly").checked ? "1" : "");
     add("exhibited", $("#exhibitedOnly").checked ? "1" : "");
@@ -184,10 +191,11 @@ function restoreSearchLink(route) {
     $("#scope").value = Object.hasOwn(scopes, params.get("collection")) ? params.get("collection") : "";
     $("#yearFrom").value = sharedYear(params.get("from"));
     $("#yearTo").value = sharedYear(params.get("to"));
+    for (const id of sizeFilterFields) $(`#${id}`).value = sizeBoundText(params.get(id));
     $("#sort").value = [...$("#sort").options].some((item) => item.value === sort) ? sort : "recommended";
     $("#imagesOnly").checked = params.get("images") === "1";
     $("#exhibitedOnly").checked = params.get("exhibited") === "1";
-    $("#extraFilters").hidden = !($("#scope").value || $("#artistFilter").value || $("#yearFrom").value || $("#yearTo").value);
+    $("#extraFilters").hidden = !["scope", "artistFilter", "yearFrom", "yearTo", ...sizeFilterFields].some((id) => $(`#${id}`).value);
     $("#moreFilters").setAttribute("aria-expanded", !$("#extraFilters").hidden);
     state.category = category;
     state.selectedTags = tags;
@@ -482,6 +490,30 @@ function loadQuarantine() {
   return state.quarantinePending;
 }
 
+function readSizeRange(axis, label) {
+  const fields = [$(`#${axis}Min`), $(`#${axis}Max`)];
+  const bounds = fields.map(({value}) => {
+    if (!value.trim()) return null;
+    const text = sizeBoundText(value);
+    // Parse the conversion directly to cm so a bound can equal a stored decimal dimension.
+    return text ? Number(`${text}e-1`) : NaN;
+  });
+  const [min, max] = bounds;
+  const reversed = min !== null && max !== null && min > max;
+  fields.forEach((field, index) => {
+    if (reversed || Number.isNaN(bounds[index])) field.setAttribute("aria-invalid", "true");
+    else field.removeAttribute("aria-invalid");
+  });
+  const error = bounds.some(Number.isNaN) ? `${label}の寸法は0以上の数値で入力してください。`
+    : reversed ? `${label}の下限は上限以下にしてください。` : "";
+  return {min, max, error};
+}
+
+function matchesSize(value, {min, max}) {
+  return (min === null && max === null) || (Number.isFinite(value) && value > 0 &&
+    (min === null || value >= min) && (max === null || value <= max));
+}
+
 function filteredGallery() {
   const terms = normalized($("#search").value).trim().split(/\s+/).filter(Boolean);
   const scope = $("#scope").value;
@@ -489,6 +521,11 @@ function filteredGallery() {
   const from = $("#yearFrom").valueAsNumber;
   const to = $("#yearTo").valueAsNumber;
   const hasRange = Number.isFinite(from) || Number.isFinite(to);
+  const height = readSizeRange("height", "縦");
+  const width = readSizeRange("width", "横");
+  const sizeError = [height.error, width.error].filter(Boolean).join(" ");
+  if ($("#sizeFilterError").textContent !== sizeError) $("#sizeFilterError").textContent = sizeError;
+  if (sizeError || (Number.isFinite(from) && Number.isFinite(to) && from > to)) return [];
   const sort = $("#sort").value;
   const selected = [...state.selectedTags.keys()];
   const relevance = new Map();
@@ -502,8 +539,8 @@ function filteredGallery() {
     (!hasRange || (work.first_year !== null &&
       (!Number.isFinite(from) || work.last_year >= from) &&
       (!Number.isFinite(to) || work.first_year <= to))) &&
+    matchesSize(work.height, height) && matchesSize(work.width, width) &&
     matchesText(work, terms) && matchesTags(work, selected));
-  if (Number.isFinite(from) && Number.isFinite(to) && from > to) return [];
   if (rankSearch) {
     const phrase = terms.join(" ");
     for (const w of filtered) {
@@ -1435,10 +1472,9 @@ function applyFilters(replace = false) {
 }
 
 function clearGalleryFilters() {
-  for (const id of ["search", "scope", "yearFrom", "yearTo", "tagQuery", "artistFilter"]) $(`#${id}`).value = "";
+  for (const id of filterFields) $(`#${id}`).value = id === "sort" ? "recommended" : "";
   $("#imagesOnly").checked = false;
   $("#exhibitedOnly").checked = false;
-  $("#sort").value = "recommended";
   state.category = "すべて";
   state.selectedTags.clear();
 }
@@ -1698,7 +1734,7 @@ function bindEvents() {
   document.addEventListener("submit", handleSubmit);
   document.addEventListener("input", (event) => {
     const input = event.target;
-    if (input.id === "search" || input.id === "artistFilter") applyFilters(true);
+    if (input.id === "search" || input.id === "artistFilter" || sizeFilterFields.includes(input.id)) applyFilters(true);
     if (input.id.endsWith("DisplaySize")) updateDisplaySize(input);
     if (input.id.endsWith("DimensionScale")) updateDimensionScale(input);
     if (input.id === "compareScale") {

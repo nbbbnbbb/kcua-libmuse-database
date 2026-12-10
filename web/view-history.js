@@ -191,7 +191,7 @@ function bindViewHistory() {
     if (!event.target.matches("input, select")) rememberView();
   });
   document.addEventListener("input", (event) => {
-    if (["search", "artistFilter", "tagQuery", "chronoTagQuery", "compareScale"].includes(event.target.id)) rememberView();
+    if (["search", "artistFilter", "tagQuery", "chronoTagQuery", "compareScale", ...sizeFilterFields].includes(event.target.id)) rememberView();
   });
   document.addEventListener("toggle", (event) => {
     const group = event.target.dataset.galleryGroupKey;
