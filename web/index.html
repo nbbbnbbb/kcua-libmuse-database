@@ -92,6 +92,19 @@
           <label>コレクション<select id="scope"><option value="">指定なし</option></select></label>
           <label>制作年（開始）<input type="number" inputmode="numeric" id="yearFrom" placeholder="例 1880"></label>
           <label>制作年（終了）<input type="number" inputmode="numeric" id="yearTo" placeholder="例 1940"></label>
+          <fieldset class="size-filter">
+            <legend>縦（mm）</legend>
+            <input id="heightMin" type="text" inputmode="decimal" placeholder="下限" aria-label="縦の下限（mm）" aria-describedby="sizeFilterError">
+            <span aria-hidden="true">～</span>
+            <input id="heightMax" type="text" inputmode="decimal" placeholder="上限" aria-label="縦の上限（mm）" aria-describedby="sizeFilterError">
+          </fieldset>
+          <fieldset class="size-filter">
+            <legend>横（mm）</legend>
+            <input id="widthMin" type="text" inputmode="decimal" placeholder="下限" aria-label="横の下限（mm）" aria-describedby="sizeFilterError">
+            <span aria-hidden="true">～</span>
+            <input id="widthMax" type="text" inputmode="decimal" placeholder="上限" aria-label="横の上限（mm）" aria-describedby="sizeFilterError">
+          </fieldset>
+          <p id="sizeFilterError" class="hint size-filter-error" role="status"></p>
           <button type="button" id="resetFilters" class="quiet">条件をリセット</button>
         </div>
         <div class="gallery-display-tools">
