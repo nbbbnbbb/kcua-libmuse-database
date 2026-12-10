@@ -108,11 +108,13 @@ function transferWork(sql, {id, source, work, mode}) {
 }
 
 function changeList(sql, {method, id, name, hash}) {
-  const changed = method === "PUT"
-    ? sql`UPDATE shared_lists SET name = ${name} WHERE id = ${id} AND edit_key_hash = ${hash} RETURNING id`
+  const renaming = method === "PUT";
+  const changed = renaming
+    ? sql`UPDATE shared_lists SET name = ${name} WHERE id = ${id} RETURNING id`
     : sql`DELETE FROM shared_lists WHERE id = ${id} AND edit_key_hash = ${hash} RETURNING id`;
   return sql`WITH changed AS (${changed})
-    SELECT CASE WHEN EXISTS (SELECT 1 FROM changed) THEN 'ok' ELSE 'forbidden' END AS result`;
+    SELECT CASE WHEN EXISTS (SELECT 1 FROM changed) THEN 'ok'
+      ELSE ${renaming ? "missing-list" : "forbidden"}::text END AS result`;
 }
 
 async function readMutation(request, query) {
@@ -172,7 +174,7 @@ export function sharedListsAPI(connect = neon, env = process.env) {
         return reply({error: error.message}, 400, cors);
       }
       const key = request.headers.get("Authorization")?.match(/^Bearer ([a-f0-9]{64})$/)?.[1];
-      const needsKey = method !== "PUT" || !mutation.work;
+      const needsKey = method !== "PUT";
       if (needsKey && !key) return reply({error: "共有リストを編集する権限がありません。"}, 403, cors);
       mutation.hash = needsKey ? createHash("sha256").update(key).digest("hex") : null;
     }

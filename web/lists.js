@@ -13,7 +13,7 @@ function sharedListKey(id) {
   catch { return null; }
 }
 
-function canEditList(id) {
+function canDeleteListOrWork(id) {
   return !catalogAPI || Boolean(sharedListKey(id));
 }
 
@@ -24,12 +24,12 @@ async function requestSharedLists(url, method, body, createdListId) {
   const id = target || createdListId;
   endpoint.searchParams.set("id", id);
   if (work) endpoint.searchParams.set("work", work);
-  if (method === "PUT" && work) {
-    if (body) {
+  if (method === "PUT") {
+    if (work && body) {
       endpoint.searchParams.set("from", body.source);
       endpoint.searchParams.set("mode", body.mode);
     }
-    return fetchJSON(endpoint, method);
+    return fetchJSON(endpoint, method, work ? undefined : body);
   }
   let key = sharedListKey(id);
   if (!key && method === "POST") {
@@ -111,7 +111,7 @@ function refreshLists() {
   return listView.refresh;
 }
 
-function listWorkMarkup(id, editable, transferable) {
+function listWorkMarkup(id, removable, transferable) {
   const work = visibleWork(id);
   const title = work ? titleOf(work) : "目録で資料が見つかりません";
   const image = work?.image ? `<button type="button" class="list-thumbnail" data-viewer="${id}"
@@ -128,7 +128,7 @@ function listWorkMarkup(id, editable, transferable) {
       ${work ? addToListButton(id) : ""}
       ${transferable ? `<button type="button" class="quiet list-transfer" data-list-transfer="${id}" aria-haspopup="dialog"
         aria-label="${escape(work ? title : id)}を別のリストに移動・コピー">移動・コピー</button>` : ""}
-      ${editable ? `<button type="button" class="quiet" data-remove-list-work="${id}"
+      ${removable ? `<button type="button" class="quiet" data-remove-list-work="${id}"
         aria-label="${escape(work ? title : id)}をこのリストから外す">外す</button>` : ""}
     </div>
   </li>`;
@@ -156,14 +156,14 @@ function renderLists() {
   }
   const pending = state.quarantine === null && list.works.some((id) => !state.byId.has(id));
   if (pending && !state.quarantineError) loadQuarantine();
-  const editable = canEditList(list.id);
+  const canDelete = canDeleteListOrWork(list.id);
   const disabled = !list.works.length || pending || listView.exporting ? "disabled" : "";
   content.innerHTML = `<div class="list-summary">
     <div><h2>${escape(list.name)}</h2><p class="hint">${number.format(list.works.length)}件</p></div>
-    ${editable ? `<div class="toolbar list-summary-actions">
+    <div class="toolbar list-summary-actions">
       <button type="button" class="quiet" data-rename-list aria-haspopup="dialog">名前を変更</button>
-      <button type="button" class="quiet" data-delete-list>リストを削除</button>
-    </div>` : ""}
+      ${canDelete ? '<button type="button" class="quiet" data-delete-list>リストを削除</button>' : ""}
+    </div>
   </div>
   <div class="toolbar list-export" role="group" aria-label="リストの書き出し">
     <span>書き出し</span>
@@ -176,7 +176,7 @@ function renderLists() {
     ? '一部の資料を読み込めませんでした。 <button type="button" data-retry-list-works>再読み込み</button>'
     : "資料を読み込んでいます。"}</div>` : ""}
   ${list.works.length ? `<ul class="list-works">${list.works.slice(0, listView.shown)
-    .filter((id) => !pending || state.byId.has(id)).map((id) => listWorkMarkup(id, editable, transferable)).join("")}</ul>` :
+    .filter((id) => !pending || state.byId.has(id)).map((id) => listWorkMarkup(id, canDelete, transferable)).join("")}</ul>` :
     `<div class="empty">各画面の「${catalogAPI ? "共有リストに追加" : "リストに追加"}」から資料を保存できます。</div>`}
   ${!pending && list.works.length > listView.shown
     ? '<button type="button" class="load-more" data-more-list-works>さらに表示</button>' : ""}`;
@@ -415,8 +415,8 @@ function bindLists() {
     if (!list) return;
     if (action.listTransfer) openListTransfer(action.listTransfer, list.id);
     if (action.listExport) downloadActiveList(action.listExport, list);
-    if (!canEditList(list.id)) return;
     if (action.renameList !== undefined) openListDialog({list});
+    if (!canDeleteListOrWork(list.id)) return;
     if (action.deleteList !== undefined && window.confirm(`「${list.name}」を削除しますか？`)) {
       writeTask(async () => {
         const saved = await request(`/api/lists/${list.id}`, "DELETE");
