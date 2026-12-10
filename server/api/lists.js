@@ -78,30 +78,28 @@ function changeWork(sql, {method, id, work, hash}) {
       WHEN NOT found THEN 'missing-work' ELSE 'ok' END AS result FROM available`;
 }
 
-function transferWork(sql, {id, source, work, hash, mode}) {
+function transferWork(sql, {id, source, work, mode}) {
   const move = mode === "move";
   // Lock both lists in the same order, including when users transfer in opposite directions.
   return sql`WITH locked AS MATERIALIZED (
-      SELECT id, edit_key_hash FROM shared_lists WHERE id IN (${id}, ${source}) ORDER BY id FOR UPDATE
-    ), destination AS (SELECT id FROM locked WHERE id = ${id}), permitted AS (
-      SELECT id FROM locked WHERE id = ${source} AND (NOT ${move} OR edit_key_hash = ${hash})
-    ), removed AS (
+      SELECT id FROM shared_lists WHERE id IN (${id}, ${source}) ORDER BY id FOR UPDATE
+    ), destination AS (SELECT id FROM locked WHERE id = ${id}),
+    source_list AS (SELECT id FROM locked WHERE id = ${source}), removed AS (
       DELETE FROM shared_list_works
-      WHERE ${move} AND list_id IN (SELECT id FROM permitted) AND work = ${work}
+      WHERE ${move} AND list_id IN (SELECT id FROM source_list) AND work = ${work}
         AND EXISTS (SELECT 1 FROM destination)
       RETURNING work
     ), transferable AS (
       SELECT work FROM removed
       UNION ALL
       SELECT work FROM shared_list_works
-      WHERE NOT ${move} AND list_id IN (SELECT id FROM permitted) AND work = ${work}
+      WHERE NOT ${move} AND list_id IN (SELECT id FROM source_list) AND work = ${work}
     ), added AS (
       INSERT INTO shared_list_works (list_id, work)
       SELECT destination.id, transferable.work FROM destination CROSS JOIN transferable
       ON CONFLICT (list_id, work) DO NOTHING
     )
     SELECT CASE WHEN (SELECT count(*) FROM locked) <> 2 THEN 'missing-list'
-      WHEN NOT EXISTS (SELECT 1 FROM permitted) THEN 'forbidden'
       WHEN EXISTS (SELECT 1 FROM transferable) THEN 'ok'
       WHEN ${move} AND EXISTS (
         SELECT 1 FROM shared_list_works WHERE list_id = ${id} AND work = ${work}
@@ -174,7 +172,7 @@ export function sharedListsAPI(connect = neon, env = process.env) {
         return reply({error: error.message}, 400, cors);
       }
       const key = request.headers.get("Authorization")?.match(/^Bearer ([a-f0-9]{64})$/)?.[1];
-      const needsKey = method !== "PUT" || !mutation.work || mutation.mode === "move";
+      const needsKey = method !== "PUT" || !mutation.work;
       if (needsKey && !key) return reply({error: "共有リストを編集する権限がありません。"}, 403, cors);
       mutation.hash = needsKey ? createHash("sha256").update(key).digest("hex") : null;
     }
