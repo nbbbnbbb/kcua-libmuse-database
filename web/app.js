@@ -29,7 +29,7 @@ const filterFields = ["search", "sort", "scope", "yearFrom", "yearTo", "tagQuery
 const galleryRoutes = ["gallery", "shortlist", "quarantine"];
 const catalogRoutes = [...galleryRoutes, "compare", "timeline", "relations", "lists", "exhibition", "history"];
 const mainTags = ["動物", "人物", "風景", "植物", "仏教", "建築", "文様", "道具", "芸能", "京都",
-  "写生", "模写", "図案", "墨画", "屏風"];
+  "写生", "模写", "図案", "墨画", "屏風", "双幅", "三幅", "三幅対"];
 const blankNote = {shortlisted: false, tags: [], note: ""};
 const relationKinds = ["模写・原本", "師弟・指導", "構図・モチーフ", "技法・画材", "同時代・同課程", "その他"];
 
