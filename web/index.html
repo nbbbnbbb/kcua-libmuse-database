@@ -9,7 +9,7 @@
   <title>収蔵品一覧ー資料館データベース</title>
   <link rel="icon" type="image/png" sizes="32x32" href="./favicon.png">
   <link rel="stylesheet" href="./style.css">
-  <link rel="stylesheet" href="./exhibition.css?v=measure-labels-1">
+  <link rel="stylesheet" href="./exhibition.css?v=artwork-drop-1">
   <script src="./chronology.js" defer></script>
   <script src="./timeline.js" defer></script>
   <script src="./network.js" defer></script>
@@ -17,7 +17,7 @@
   <script src="./gallery-defaults-cloud.js" defer></script>
   <script src="./list-export.js" defer></script>
   <script src="./lists.js?v=shared-list-move-1" defer></script>
-  <script src="./exhibition.js?v=measure-labels-1" defer></script>
+  <script src="./exhibition.js?v=artwork-drop-1" defer></script>
   <script src="./exhibition-history.js" defer></script>
   <script src="./view-history.js" defer></script>
   <script src="./app.js" defer></script>
@@ -156,7 +156,6 @@
           <button type="button" id="exhibitionPublish">全利用者に公開</button>
           <button type="button" id="exhibitionUnpublish">公開を取り消す</button>
         </div>
-        <p id="exhibitionStatus" class="hint" role="status"></p>
         <div class="exhibition-layout">
           <aside class="exhibition-source">
             <label for="exhibitionSource">作品を選ぶ</label><select id="exhibitionSource"></select>
@@ -190,6 +189,11 @@
               <button type="button" data-exhibition-export="all" data-format="csv" disabled>CSV</button>
             </div>
             <p id="exhibitionExportStatus" class="hint" role="status" hidden></p>
+            <div id="exhibitionWalls" class="exhibition-walls" aria-label="壁面一覧">
+              <div id="exhibitionWallLayout" class="wall-layout"></div>
+            </div>
+            <p id="exhibitionStatus" class="hint" role="status"></p>
+            <p class="hint">壁と作品は矢印キーで 10 mm、Shift を押すと 100 mm 移動。作品は Delete で壁から外します。</p>
             <p id="exhibitionMountHint" class="hint">作品にマウスを重ねると資料情報が表示されます。作品を選ぶと表具を設定できます。</p>
             <fieldset class="wall-mount" id="exhibitionMount" hidden>
               <legend>表具の設定</legend>
@@ -209,10 +213,6 @@
               </div>
               <p class="hint" id="exhibitionMountStatus" role="status"></p>
             </fieldset>
-            <div id="exhibitionWalls" class="exhibition-walls" aria-label="壁面一覧">
-              <div id="exhibitionWallLayout" class="wall-layout"></div>
-            </div>
-            <p class="hint">壁と作品は矢印キーで 10 mm、Shift を押すと 100 mm 移動。作品は Delete で壁から外します。</p>
           </div>
         </div>
         <div id="exhibitionWorkPreview" class="wall-work-preview" hidden></div>
