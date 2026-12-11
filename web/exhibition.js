@@ -868,6 +868,7 @@ function wallRenderArtworkExportControls() {
     const hasWorks = button.dataset.exhibitionExport === "wall" ? selectedHasWorks : planHasWorks;
     button.disabled = wallPlanner.exporting || !hasWorks;
   }
+  for (const button of all("[data-exhibition-elevation]")) button.disabled = wallPlanner.exporting;
 }
 
 async function wallExportArtworkList(button) {
@@ -876,11 +877,11 @@ async function wallExportArtworkList(button) {
   const selected = wallFind(wallPlanner.selectedWall);
   const singleWall = button.dataset.exhibitionExport === "wall";
   if (singleWall && !selected) return;
-  const walls = singleWall ? [selected] : plan.walls;
-  const name = `${plan.name.trim() || "無題の展示案"} — ${singleWall ? selected.name : "全壁面"}`;
-  const placements = walls.flatMap((wall) => [...wall.items].sort((a, b) => a.x - b.x || a.y - b.y)
-    .map((item) => ({id: item.work, wallName: wall.name})));
-  if (!placements.length) return;
+  const elevations = wallElevationPlacements(plan.walls, wallElevationSettings)
+    .filter(({wall}) => !singleWall || wall === selected);
+  const name = `${plan.name.trim() || "無題の展示案"} — ${singleWall ? elevations[0].name : "全壁面"}`;
+  const ids = new Set(elevations.flatMap(({placements}) => placements.map(({item}) => item.work)));
+  if (!ids.size) return;
 
   const status = $("#exhibitionExportStatus");
   const setStatus = (message) => {
@@ -891,10 +892,8 @@ async function wallExportArtworkList(button) {
   wallRenderArtworkExportControls();
   setStatus("書き出しの準備中です。");
   try {
-    if (placements.some(({id}) => !wallWork(id))) await loadQuarantine();
-    const works = placements.map(({id, wallName}) => ({
-      ...(wallWork(id) || {id, title: "目録で資料が見つかりません"}), wallName,
-    }));
+    if ([...ids].some(id => !wallWork(id))) await loadQuarantine();
+    const works = wallElevationListRows(elevations, new Map([...ids].map(id => [id, wallWork(id)])));
     const result = await exportSavedList(button.dataset.format, name, works, setStatus);
     setStatus(result);
     toast(result);
@@ -1020,6 +1019,7 @@ function bindWallMovement(host) {
 
 function bindExhibition() {
  const panel=$("#exhibitionPanel");
+ bindWallElevationSettings();
  bindWallMeasurements(panel);
  bindWallMovement($("#exhibitionWalls"));
  bindWallWorkPreview(panel);

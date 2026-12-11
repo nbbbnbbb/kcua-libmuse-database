@@ -113,6 +113,24 @@
 .wall-card.is-dragged .wall-move { cursor: grabbing; }
 .wall-move, .wall-card > .hint { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wall-card > .hint { margin: 3px 0 0; }
+.elevation-settings-dialog { width: min(35rem, calc(100% - 1.5rem)); }
+.elevation-settings-dialog form { display: flex; flex-direction: column; max-height: calc(91dvh - 2px); }
+.elevation-settings-dialog h2 { margin: 0; color: var(--ink); font-size: 1.15rem; }
+.elevation-settings-content { display: grid; gap: .7rem; overflow-y: auto; padding: .8rem 1rem; }
+.elevation-settings-content fieldset {
+  display: grid;
+  gap: .45rem;
+  min-width: 0;
+  margin: 0;
+  padding: .45rem .7rem .65rem;
+  border: 1px solid var(--line);
+  border-radius: .5rem;
+}
+.elevation-settings-content legend { padding: 0 .3rem; font-weight: 700; }
+.elevation-settings-content .hint { margin: 0; }
+.elevation-settings-row { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .7rem; }
+.elevation-color input { width: 3rem; min-height: 2rem; padding: .2rem; }
+.elevation-settings-actions { justify-content: space-between; padding: .65rem 1rem; border-top: 1px solid var(--line); }
 .wall-board-surface{position:relative;width:calc(var(--wall-width)*var(--wall-scale))}
 .wall-canvas{position:relative;width:calc(var(--wall-width)*var(--wall-scale));height:calc(var(--wall-height)*var(--wall-scale));background:#fcfbf7;outline:1px solid #626b6d;overflow:hidden}
 .wall-canvas:focus-visible{outline:3px solid #437586}

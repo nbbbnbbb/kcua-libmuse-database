@@ -27,10 +27,12 @@ function catalogCSV(lines) {
 
 function savedListCSV(name, works) {
   const hasWalls = works.some((work) => work.wallName !== undefined);
-  const columns = ["リスト名", ...(hasWalls ? ["壁面"] : []), "資料番号", "作品名", "作者", "制作年", "法量", "コレクション",
+  const numbered = works.some((work) => work.placementNumber !== undefined);
+  const columns = ["リスト名", ...(hasWalls ? ["壁面"] : []), ...(numbered ? ["配置番号"] : []), "資料番号", "作品名", "作者", "制作年", "法量", "コレクション",
     "資料の属性", "形態・員数", "技法", "材質", "備考", "目録タグ", "掲載ページ", "画像の出典"];
   return catalogCSV([columns, ...works.map((work) => [
-    name, ...(hasWalls ? [work.wallName] : []), work.id, titleOf(work), work.artist, work.date_label, work.size_label,
+    name, ...(hasWalls ? [work.wallName] : []), ...(numbered ? [work.placementNumber] : []),
+    work.id, titleOf(work), work.artist, work.date_label, work.size_label,
     work.scopes?.map((scope) => scopes[scope][1]).join("、"),
     work.attribute, work.form, work.technique, work.material, work.remark,
     work.catalog_tags?.join("、"), work.source_url, savedListImageCredit(work),
@@ -55,25 +57,27 @@ function wrapListText(context, text, width) {
   return lines;
 }
 
-function listExportLayout(context, name, works) {
+function listExportLayout(context, name, works, showImages) {
   const margin = listExportMargin;
   context.font = `700 46px ${listExportFont}`;
   const heading = wrapListText(context, name, listExportWidth - 2 * margin);
   const start = margin + heading.length * 58 + 64;
-  const textWidth = listExportWidth - 2 * margin - 270;
+  const textLeft = margin + (showImages ? 270 : 0);
+  const textWidth = listExportWidth - margin - textLeft;
   const pages = [];
   let rows = [], top = start;
   for (const work of works) {
     context.font = `700 29px ${listExportFont}`;
-    const title = wrapListText(context, titleOf(work), textWidth);
+    const prefix = work.placementNumber === undefined ? "" : `No. ${work.placementNumber}　`;
+    const title = wrapListText(context, prefix + titleOf(work), textWidth);
     context.font = `23px ${listExportFont}`;
     const details = [`資料番号 ${work.id}`,
       work.wallName ? `壁面 ${work.wallName}` : "",
       work.scopes ? `${artistOf(work)}  ·  ${dateOf(work)}` : "",
       display(work.size_label, "") ? `法量 ${work.size_label}` : "",
-      savedListImageCredit(work) ? `画像 ${savedListImageCredit(work)}` : "",
+      showImages && savedListImageCredit(work) ? `画像 ${savedListImageCredit(work)}` : "",
     ].flatMap((text) => wrapListText(context, text, textWidth));
-    const height = Math.max(178, 40 + title.length * 38 + details.length * 33);
+    const height = Math.max(showImages ? 178 : 0, 40 + title.length * 38 + details.length * 33);
     if (rows.length && top + height > listExportHeight - 100) {
       pages.push(rows);
       rows = [];
@@ -83,7 +87,7 @@ function listExportLayout(context, name, works) {
     top += height;
   }
   if (rows.length) pages.push(rows);
-  return {heading, pages, start};
+  return {heading, pages, start, showImages, textLeft};
 }
 
 async function listExportImage(work) {
@@ -111,7 +115,7 @@ async function listExportImage(work) {
 
 function drawListExportPage(context, layout, page, total, images) {
   const left = listExportMargin, right = listExportWidth - left;
-  const {heading, pages, start} = layout;
+  const {heading, pages, start, showImages, textLeft} = layout;
   const rule = (y) => {
     context.fillStyle = "#ccd5cc";
     context.fillRect(left, y, right - left, 1);
@@ -129,24 +133,26 @@ function drawListExportPage(context, layout, page, total, images) {
   pages[page].forEach(({work, top, height, title, details}, index) => {
     const pictureTop = top + 18;
     const image = images[index];
-    context.fillStyle = "#f2f4ef";
-    context.fillRect(left, pictureTop, 234, 142);
-    if (image) {
-      const scale = Math.min(234 / image.width, 142 / image.height);
-      const width = image.width * scale, height = image.height * scale;
-      context.drawImage(image, left + (234 - width) / 2, pictureTop + (142 - height) / 2, width, height);
-    } else {
-      context.fillStyle = "#566259";
-      context.font = `20px ${listExportFont}`;
-      const label = work.image ? "画像を取得できません" : "画像なし";
-      context.fillText(label, left + (234 - context.measureText(label).width) / 2, pictureTop + 61);
+    if (showImages) {
+      context.fillStyle = "#f2f4ef";
+      context.fillRect(left, pictureTop, 234, 142);
+      if (image) {
+        const scale = Math.min(234 / image.width, 142 / image.height);
+        const width = image.width * scale, height = image.height * scale;
+        context.drawImage(image, left + (234 - width) / 2, pictureTop + (142 - height) / 2, width, height);
+      } else {
+        context.fillStyle = "#566259";
+        context.font = `20px ${listExportFont}`;
+        const label = work.image ? "画像を取得できません" : "画像なし";
+        context.fillText(label, left + (234 - context.measureText(label).width) / 2, pictureTop + 61);
+      }
     }
     context.fillStyle = "#242c25";
     context.font = `700 29px ${listExportFont}`;
-    title.forEach((line, row) => context.fillText(line, left + 270, pictureTop + row * 38));
+    title.forEach((line, row) => context.fillText(line, textLeft, pictureTop + row * 38));
     context.fillStyle = "#48564e";
     context.font = `23px ${listExportFont}`;
-    details.forEach((line, row) => context.fillText(line, left + 270, pictureTop + title.length * 38 + row * 33));
+    details.forEach((line, row) => context.fillText(line, textLeft, pictureTop + title.length * 38 + row * 33));
     rule(top + height);
   });
   rule(listExportHeight - 92);
@@ -201,7 +207,13 @@ function savedListPDF(pages) {
   return new Blob(parts, {type: "application/pdf"});
 }
 
-async function zipListPages(pages) {
+function listPageFiles(pages, prefix = "page") {
+  return pages.map((blob, index) => ({
+    name: `${prefix}-${String(index + 1).padStart(String(pages.length).length, "0")}.jpg`, blob,
+  }));
+}
+
+async function zipListFiles(entries) {
   const crcTable = Uint32Array.from({length: 256}, (_, value) => {
     for (let i = 0; i < 8; i++) value = (value >>> 1) ^ (value & 1 ? 0xedb88320 : 0);
     return value;
@@ -211,18 +223,19 @@ async function zipListPages(pages) {
   const date = new Date();
   const dosDate = ((date.getFullYear() - 1980) << 9) | ((date.getMonth() + 1) << 5) | date.getDate();
   const dosTime = (date.getHours() << 11) | (date.getMinutes() << 5) | (date.getSeconds() >> 1);
-  for (const [index, page] of pages.entries()) {
-    const name = listExportText.encode(`page-${String(index + 1).padStart(String(pages.length).length, "0")}.jpg`);
+  for (const {name: filename, blob} of entries) {
+    const name = listExportText.encode(filename);
     let crc = 0xffffffff;
-    for (const byte of new Uint8Array(await page.arrayBuffer())) crc = (crc >>> 8) ^ crcTable[(crc ^ byte) & 0xff];
+    for (const byte of new Uint8Array(await blob.arrayBuffer())) crc = (crc >>> 8) ^ crcTable[(crc ^ byte) & 0xff];
     // The local and central records share the fields from version needed through extra length.
     const fields = new DataView(new ArrayBuffer(26));
     fields.setUint16(0, 20, true);
+    fields.setUint16(2, 0x0800, true); // UTF-8 filenames.
     fields.setUint16(6, dosTime, true);
     fields.setUint16(8, dosDate, true);
     fields.setUint32(10, crc ^ 0xffffffff, true);
-    fields.setUint32(14, page.size, true);
-    fields.setUint32(18, page.size, true);
+    fields.setUint32(14, blob.size, true);
+    fields.setUint32(18, blob.size, true);
     fields.setUint16(22, name.length, true);
     const header = new DataView(new ArrayBuffer(30));
     header.setUint32(0, 0x04034b50, true);
@@ -232,21 +245,48 @@ async function zipListPages(pages) {
     entry.setUint16(4, 20, true);
     new Uint8Array(entry.buffer, 6).set(new Uint8Array(fields.buffer));
     entry.setUint32(42, offset, true);
-    files.push(header.buffer, name, page);
+    files.push(header.buffer, name, blob);
     directory.push(entry.buffer, name);
-    offset += header.byteLength + name.length + page.size;
+    offset += header.byteLength + name.length + blob.size;
     directorySize += entry.byteLength + name.length;
   }
-  if (offset + directorySize >= 0xffffffff || pages.length >= 0xffff) {
+  if (offset + directorySize >= 0xffffffff || entries.length >= 0xffff) {
     throw new Error("JPGのファイルサイズが大きすぎます。");
   }
   const end = new DataView(new ArrayBuffer(22));
   end.setUint32(0, 0x06054b50, true);
-  end.setUint16(8, pages.length, true);
-  end.setUint16(10, pages.length, true);
+  end.setUint16(8, entries.length, true);
+  end.setUint16(10, entries.length, true);
   end.setUint32(12, directorySize, true);
   end.setUint32(16, offset, true);
   return new Blob([...files, ...directory, end.buffer], {type: "application/zip"});
+}
+
+async function renderSavedListPages(name, works, progress, showImages = true) {
+  const canvas = document.createElement("canvas");
+  canvas.width = listExportWidth;
+  canvas.height = listExportHeight;
+  const context = canvas.getContext("2d", {alpha: false});
+  if (!context) throw new Error("書き出し用の画像を作成できませんでした。");
+  const layout = listExportLayout(context, name, works, showImages);
+  const pages = [];
+  let unavailable = 0;
+  try {
+    for (const [index, rows] of layout.pages.entries()) {
+      progress(`作品リストを作成中（${index + 1} / ${layout.pages.length}）`);
+      const images = showImages ? await Promise.all(rows.map(({work}) => listExportImage(work))) : [];
+      if (showImages) unavailable += rows.filter(({work}, i) => work.image && !images[i]).length;
+      try {
+        drawListExportPage(context, layout, index, works.length, images);
+        pages.push(await listPageJPEG(canvas));
+      } finally {
+        images.forEach((image) => image?.close());
+      }
+    }
+  } finally {
+    canvas.width = 1;
+  }
+  return {pages, unavailable};
 }
 
 async function exportSavedList(format, name, works, progress) {
@@ -255,30 +295,11 @@ async function exportSavedList(format, name, works, progress) {
     downloadCatalogFile(savedListCSV(name, works), `${filename}.csv`);
     return "CSVを書き出しました。";
   }
-  const canvas = document.createElement("canvas");
-  canvas.width = listExportWidth;
-  canvas.height = listExportHeight;
-  const context = canvas.getContext("2d", {alpha: false});
-  if (!context) throw new Error("書き出し用の画像を作成できませんでした。");
-  const layout = listExportLayout(context, name, works);
-  const pages = [];
-  let unavailable = 0;
-  for (const [index, rows] of layout.pages.entries()) {
-    progress(`ページを作成中（${index + 1} / ${layout.pages.length}）`);
-    const images = await Promise.all(rows.map(({work}) => listExportImage(work)));
-    unavailable += rows.filter(({work}, i) => work.image && !images[i]).length;
-    try {
-      drawListExportPage(context, layout, index, works.length, images);
-      pages.push(await listPageJPEG(canvas));
-    } finally {
-      images.forEach((image) => image?.close());
-    }
-  }
-  canvas.width = 1;
+  const {pages, unavailable} = await renderSavedListPages(name, works, progress);
   const pdf = format === "pdf";
   const archive = !pdf && pages.length > 1;
   if (archive) progress("JPGをZIPにまとめています。");
-  const blob = pdf ? savedListPDF(pages) : archive ? await zipListPages(pages) : pages[0];
+  const blob = pdf ? savedListPDF(pages) : archive ? await zipListFiles(listPageFiles(pages)) : pages[0];
   const extension = pdf ? ".pdf" : archive ? "-JPG.zip" : ".jpg";
   downloadCatalogFile(blob, filename + extension);
   const message = pdf ? "PDFを書き出しました。" : archive ? "JPGをZIPで書き出しました。" : "JPGを書き出しました。";
