@@ -130,6 +130,8 @@
 .elevation-settings-content .hint { margin: 0; }
 .elevation-settings-row { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .7rem; }
 .elevation-color input { width: 3rem; min-height: 2rem; padding: .2rem; }
+.elevation-offsets label { display: grid; gap: .2rem; }
+.elevation-offsets input { width: 8rem; max-width: 100%; }
 .elevation-settings-actions { justify-content: space-between; padding: .65rem 1rem; border-top: 1px solid var(--line); }
 .wall-board-surface{position:relative;width:calc(var(--wall-width)*var(--wall-scale))}
 .wall-canvas{position:relative;width:calc(var(--wall-width)*var(--wall-scale));height:calc(var(--wall-height)*var(--wall-scale));background:#fcfbf7;outline:1px solid #626b6d;overflow:hidden}

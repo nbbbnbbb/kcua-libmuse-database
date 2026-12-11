@@ -270,7 +270,7 @@
     <form method="dialog">
       <div class="dialog-top">
         <h2 id="exhibitionElevationSettingsTitle">壁面図の書き出し設定</h2>
-        <button type="submit" value="cancel" class="quiet">キャンセル</button>
+        <button type="button" id="exhibitionElevationSettingsClose" class="quiet">キャンセル</button>
       </div>
       <div class="elevation-settings-content">
         <fieldset>
@@ -279,13 +279,21 @@
           <label class="checkbox"><input type="checkbox" name="images" checked>作品画像を表示</label>
           <label class="checkbox"><input type="checkbox" name="outlineOnly" aria-describedby="elevationOutlineHint">外形のみ表示</label>
           <p class="hint" id="elevationOutlineHint">作品の画像と塗りを省き、表具込みの外枠を描きます。</p>
+        </fieldset>
+        <fieldset>
+          <legend>配色</legend>
+          <label class="elevation-settings-row elevation-color">壁面色<input type="color" name="wallColor" value="#faf9f4"></label>
           <div class="elevation-settings-row">
-            <label class="checkbox"><input type="checkbox" name="customOutline">作品の外形色を統一</label>
-            <label class="elevation-color"><span class="sr-only">外形色</span><input type="color" name="outlineColor" value="#333333" disabled></label>
+            <label class="checkbox"><input type="checkbox" name="customFill">作品矩形の塗りつぶし色を統一</label>
+            <label class="elevation-color"><span class="sr-only">作品矩形の塗りつぶし色</span><input type="color" name="fillColor" value="#efede6" disabled></label>
+          </div>
+          <div class="elevation-settings-row">
+            <label class="checkbox"><input type="checkbox" name="customOutline">作品矩形の線色を統一</label>
+            <label class="elevation-color"><span class="sr-only">作品矩形の線色</span><input type="color" name="outlineColor" value="#333333" disabled></label>
           </div>
         </fieldset>
         <fieldset>
-          <legend>番号と作品リスト</legend>
+          <legend>作品番号</legend>
           <label class="checkbox"><input type="checkbox" name="numbering" aria-describedby="elevationNumberingHint">作品に番号を付ける</label>
           <label class="elevation-settings-row">番号の振り方
             <select name="numberScope" disabled>
@@ -294,8 +302,29 @@
             </select>
           </label>
           <p class="hint" id="elevationNumberingHint">壁面図と作品リストに同じ番号を表示します。全壁面の通し番号は、壁を1面だけ書き出しても共通です。</p>
+          <label class="elevation-settings-row">作品内の番号位置
+            <select name="numberPosition" disabled>
+              <option value="top-left">左上</option>
+              <option value="top-center">上中央</option>
+              <option value="top-right">右上</option>
+              <option value="middle-left">左中央</option>
+              <option value="middle-center" selected>中央</option>
+              <option value="middle-right">右中央</option>
+              <option value="bottom-left">左下</option>
+              <option value="bottom-center">下中央</option>
+              <option value="bottom-right">右下</option>
+            </select>
+          </label>
+          <div class="elevation-settings-row elevation-offsets">
+            <label>横オフセット（mm）<input type="number" name="numberOffsetX" min="-30000" max="30000" step="1" value="0" aria-describedby="elevationOffsetHint" disabled></label>
+            <label>縦オフセット（mm）<input type="number" name="numberOffsetY" min="-15000" max="15000" step="1" value="0" aria-describedby="elevationOffsetHint" disabled></label>
+          </div>
+          <p class="hint" id="elevationOffsetHint">正の値で右・下へ、負の値で左・上へ移動します。数字は作品の枠内に収まります。</p>
+        </fieldset>
+        <fieldset>
+          <legend>作品リスト</legend>
           <label class="checkbox"><input type="checkbox" name="includeList" aria-describedby="elevationListHint">作品リストも同時に書き出す</label>
-          <p class="hint" id="elevationListHint">PDFは末尾に、JPEGは同じZIPに作品リストをまとめます。画像の表示設定は同時出力する作品リストにも適用します。</p>
+          <p class="hint" id="elevationListHint">作品リスト付きのPDF、または壁面図と作品リストのJPEGを、CSVと一緒にZIPで保存します。同時出力するリストにも画像の表示設定が反映されます。</p>
         </fieldset>
         <fieldset>
           <legend>全壁面の書き出し</legend>

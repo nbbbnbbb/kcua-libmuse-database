@@ -251,7 +251,7 @@ async function zipListFiles(entries) {
     directorySize += entry.byteLength + name.length;
   }
   if (offset + directorySize >= 0xffffffff || entries.length >= 0xffff) {
-    throw new Error("JPGのファイルサイズが大きすぎます。");
+    throw new Error("ZIPのファイルサイズが大きすぎます。");
   }
   const end = new DataView(new ArrayBuffer(22));
   end.setUint32(0, 0x06054b50, true);

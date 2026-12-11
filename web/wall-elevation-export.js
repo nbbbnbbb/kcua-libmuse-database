@@ -3,9 +3,16 @@
 // Export from the saved geometry in millimetres, independently of viewport/zoom.
 const wallElevationFont = '"Yu Gothic UI", "Hiragino Kaku Gothic ProN", Meiryo, sans-serif';
 const wallElevationNumber = new Intl.NumberFormat("ja-JP", {maximumFractionDigits: 1});
+const wallElevationNumberPositions = {
+  "top-left": [0, 0], "top-center": [.5, 0], "top-right": [1, 0],
+  "middle-left": [0, .5], "middle-center": [.5, .5], "middle-right": [1, .5],
+  "bottom-left": [0, 1], "bottom-center": [.5, 1], "bottom-right": [1, 1],
+};
 const wallElevationDefaults = Object.freeze({
-  dimensions: true, images: true, outlineOnly: false, customOutline: false, outlineColor: "#333333",
-  numbering: false, numberScope: "wall", includeList: false, commonScale: true,
+  dimensions: true, images: true, outlineOnly: false, wallColor: "#faf9f4",
+  customFill: false, fillColor: "#efede6", customOutline: false, outlineColor: "#333333",
+  numbering: false, numberScope: "wall", numberPosition: "middle-center", numberOffsetX: 0, numberOffsetY: 0,
+  includeList: false, commonScale: true,
 });
 let wallElevationSettings = wallElevationDefaults;
 
@@ -15,8 +22,14 @@ function wallElevationNormalizeSettings(saved) {
     if (typeof value === "boolean" && typeof saved?.[key] === "boolean") settings[key] = saved[key];
   }
   if (saved?.numberScope === "all") settings.numberScope = "all";
-  if (typeof saved?.outlineColor === "string" && /^#[0-9a-f]{6}$/i.test(saved.outlineColor)) {
-    settings.outlineColor = saved.outlineColor;
+  if (typeof saved?.numberPosition === "string" && Object.hasOwn(wallElevationNumberPositions, saved.numberPosition)) {
+    settings.numberPosition = saved.numberPosition;
+  }
+  for (const key of ["wallColor", "fillColor", "outlineColor"]) {
+    if (typeof saved?.[key] === "string" && /^#[0-9a-f]{6}$/i.test(saved[key])) settings[key] = saved[key];
+  }
+  for (const [key, limit] of [["numberOffsetX", 30000], ["numberOffsetY", 15000]]) {
+    if (Number.isInteger(saved?.[key]) && Math.abs(saved[key]) <= limit) settings[key] = saved[key];
   }
   return settings;
 }
@@ -32,9 +45,14 @@ function bindWallElevationSettings() {
   const form = dialog.querySelector("form");
   const field = name => form.elements.namedItem(name);
   const updateControls = () => {
-    field("images").disabled = field("outlineOnly").checked;
+    const outlineOnly = field("outlineOnly").checked;
+    field("images").disabled = outlineOnly;
+    field("customFill").disabled = outlineOnly;
+    field("fillColor").disabled = outlineOnly || !field("customFill").checked;
     field("outlineColor").disabled = !field("customOutline").checked;
-    field("numberScope").disabled = !field("numbering").checked;
+    for (const name of ["numberScope", "numberPosition", "numberOffsetX", "numberOffsetY"]) {
+      field(name).disabled = !field("numbering").checked;
+    }
   };
   const populate = settings => {
     for (const [name, value] of Object.entries(settings)) {
@@ -47,12 +65,17 @@ function bindWallElevationSettings() {
     populate(wallElevationSettings);
     dialog.showModal();
   });
+  $("#exhibitionElevationSettingsClose").addEventListener("click", () => dialog.close());
   $("#exhibitionElevationReset").addEventListener("click", () => populate(wallElevationDefaults));
   form.addEventListener("change", updateControls);
   form.addEventListener("submit", event => {
     if (event.submitter?.value !== "save") return;
-    const values = Object.entries(wallElevationDefaults).map(([name, value]) =>
-      [name, typeof value === "boolean" ? field(name).checked : field(name).value]);
+    const values = Object.keys(wallElevationDefaults).map(name => {
+      const input = field(name);
+      if (input.type === "checkbox") return [name, input.checked];
+      if (input.type === "number") return [name, input.valueAsNumber];
+      return [name, input.value];
+    });
     wallElevationSettings = wallElevationNormalizeSettings(Object.fromEntries(values));
     try {
       localStorage.setItem(key, JSON.stringify(wallElevationSettings));
@@ -128,7 +151,7 @@ function wallElevationBoxIsClear(box, labels) {
     box.y + box.h + 4 < other.y || other.y + other.h + 4 < box.y);
 }
 
-function wallElevationMeasure(ctx, wall, fit, width, height) {
+function wallElevationMeasure(ctx, wall, fit, width, height, wallColor) {
   const marks = [];
   const labels = [];
   const toPx = p => ({x: fit.x + p.x * fit.scale, y: fit.y + p.y * fit.scale});
@@ -140,8 +163,10 @@ function wallElevationMeasure(ctx, wall, fit, width, height) {
     if (axis) p[axis] = q[axis] = (a[axis] + b[axis]) / 2;
     marks.push({a,b,p,q, label: wallMeasurementLabel(wall, dimension)});
   }
-  ctx.strokeStyle = "#1f566e";
-  ctx.fillStyle = "#1f566e";
+  const rgb = [1, 3, 5].map(index => parseInt(wallColor.slice(index, index + 2), 16));
+  const darkWall = wallElevationLuminance(...rgb) < .22;
+  ctx.strokeStyle = darkWall ? "#a8dbed" : "#1f566e";
+  ctx.fillStyle = ctx.strokeStyle;
   for (const {a,b,p,q} of marks) {
     ctx.lineWidth = 2.5;
     wallElevationLine(ctx, a, p);
@@ -169,36 +194,43 @@ function wallElevationMeasure(ctx, wall, fit, width, height) {
     }));
     const box = boxes.find(box => wallElevationBoxIsClear(box, labels)) ?? boxes[0];
     labels.push(box);
-    ctx.strokeStyle = "#508097";
+    ctx.strokeStyle = darkWall ? "#a8dbed" : "#508097";
     ctx.lineWidth = 1.4;
     wallElevationLine(ctx,{x,y},{x:Math.min(box.x+box.w,Math.max(box.x,x)),y:Math.min(box.y+box.h,Math.max(box.y,y))});
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(box.x, box.y, box.w, box.h);
+    ctx.strokeStyle = "#508097";
     ctx.strokeRect(box.x, box.y, box.w, box.h);
     ctx.fillStyle = "#17455c";
     ctx.fillText(label, box.x+w/2, box.y+h/2);
   }
-  return labels;
+}
+
+function wallElevationWorkRect(fit, item) {
+  const {w, h} = wallMountedSize(item);
+  const {scale} = fit;
+  return {x: fit.x + item.x * scale, y: fit.y + item.y * scale, w: w * scale, h: h * scale};
 }
 
 function wallElevationWork(ctx, fit, item, image, settings, showImages) {
   const {scale} = fit;
   const mount = item.mount ?? {side: 0, top: 0, bottom: 0};
-  const size = wallMountedSize(item);
-  const x = fit.x + item.x * scale, y = fit.y + item.y * scale;
+  const rect = wallElevationWorkRect(fit, item);
   const w = item.w * scale, h = item.h * scale;
-  const artX = x + mount.side * scale, artY = y + mount.top * scale;
+  const artX = rect.x + mount.side * scale, artY = rect.y + mount.top * scale;
   if (!settings.outlineOnly) {
-    ctx.fillStyle = mount.color || "#ebe9df";
-    ctx.fillRect(x, y, size.w * scale, size.h * scale);
-    ctx.fillStyle = "#efede6";
-    ctx.fillRect(artX, artY, w, h);
+    ctx.fillStyle = settings.customFill ? settings.fillColor : mount.color || "#ebe9df";
+    ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+    if (!settings.customFill) {
+      ctx.fillStyle = "#efede6";
+      ctx.fillRect(artX, artY, w, h);
+    }
   }
   if (image) {
     const factor = Math.min(w / image.width, h / image.height);
     const iw = image.width * factor, ih = image.height * factor;
     ctx.drawImage(image, artX + (w - iw) / 2, artY + (h - ih) / 2, iw, ih);
-  } else if (showImages && w >= 54 && h >= 23) {
+  } else if (showImages && !settings.numbering && w >= 54 && h >= 23) {
     ctx.fillStyle = "#544b3c";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
@@ -207,65 +239,62 @@ function wallElevationWork(ctx, fit, item, image, settings, showImages) {
   }
   ctx.strokeStyle = settings.customOutline ? settings.outlineColor : "#75716a";
   ctx.lineWidth = settings.outlineOnly || settings.customOutline ? 2 : 0.9;
-  ctx.strokeRect(x, y, size.w * scale, size.h * scale);
+  ctx.strokeRect(rect.x, rect.y, rect.w, rect.h);
 }
 
-function wallElevationDrawNumbers(ctx, fit, placements, width, height, labels) {
-  const badges = [];
-  const h = 32;
-  ctx.font = `700 23px ${wallElevationFont}`;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
+function wallElevationNumberBox(rect, inkWidth, inkHeight, fitScale, settings) {
+  const [alignX, alignY] = wallElevationNumberPositions[settings.numberPosition];
+  const padding = Math.min(5, rect.w / 8, rect.h / 8);
+  const innerWidth = rect.w - 2 * padding, innerHeight = rect.h - 2 * padding;
+  const fontScale = Math.min(1, innerWidth / inkWidth, innerHeight / inkHeight);
+  const w = inkWidth * fontScale, h = inkHeight * fontScale;
+  const inside = (extent, align, offset) => Math.max(0, Math.min(extent, extent * align + offset * fitScale));
+  return {
+    x: rect.x + padding + inside(innerWidth - w, alignX, settings.numberOffsetX),
+    y: rect.y + padding + inside(innerHeight - h, alignY, settings.numberOffsetY),
+    w, h, fontScale,
+  };
+}
+
+function wallElevationLuminance(r, g, b) {
+  const linear = channel => {
+    const value = channel / 255;
+    return value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4;
+  };
+  return .2126 * linear(r) + .7152 * linear(g) + .0722 * linear(b);
+}
+
+function wallElevationNumberColor(ctx, box) {
+  const x = Math.floor(box.x), y = Math.floor(box.y);
+  const pixels = ctx.getImageData(x, y, Math.ceil(box.x + box.w) - x, Math.ceil(box.y + box.h) - y).data;
+  let sum = 0;
+  for (let i = 0; i < pixels.length; i += 4) {
+    sum += wallElevationLuminance(pixels[i], pixels[i + 1], pixels[i + 2]);
+  }
+  return sum / (pixels.length / 4) < .18 ? "#ffffff" : "#000000";
+}
+
+function wallElevationDrawNumbers(ctx, fit, placements, settings) {
+  ctx.font = `700 28px ${wallElevationFont}`;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "alphabetic";
   for (const {item, placementNumber} of placements) {
     const label = String(placementNumber);
-    const w = Math.max(31, Math.ceil(ctx.measureText(label).width) + 15);
-    const size = wallMountedSize(item);
-    const top = fit.y + item.y * fit.scale;
-    const left = fit.x + item.x * fit.scale;
-    const bottom = top + size.h * fit.scale;
-    const right = left + size.w * fit.scale;
-    const center = (left + right) / 2;
-    const preferred = [
-      {x: center - w / 2, y: top - h - 7},
-      {x: center - w / 2, y: bottom + 7},
-      {x: right + 7, y: top},
-      {x: left - w - 7, y: top},
-    ];
-    const minY = 170, maxY = height - 90 - h;
-    const minX = 34, maxX = width - 34 - w;
-    const constrain = ({x,y}) => ({
-      x: Math.max(minX, Math.min(maxX, x)), y: Math.max(minY, Math.min(maxY, y)), w, h,
-    });
-    let box = preferred.map(constrain).find(candidate => wallElevationBoxIsClear(candidate, labels));
-    if (!box) {
-      // Find nearby space for crowded arrangements, including coincident placements.
-      let closest = Infinity;
-      for (let y = minY; y <= maxY; y += h + 6) {
-        for (let x = minX; x <= maxX; x += w + 6) {
-          const distance = (x + w / 2 - center) ** 2 + (y + h / 2 - top) ** 2;
-          const candidate = {x,y,w,h};
-          if (distance < closest && wallElevationBoxIsClear(candidate, labels)) {
-            box = candidate;
-            closest = distance;
-          }
-        }
-      }
-    }
-    box ??= constrain(preferred[0]);
-    labels.push(box);
-    const x = box.x + w / 2, y = box.y + h / 2;
-    const anchor = {x: Math.min(right, Math.max(left, x)), y: Math.min(bottom, Math.max(top, y))};
-    badges.push({box, label, anchor, x, y});
-  }
-  ctx.strokeStyle = "#493c32";
-  ctx.lineWidth = 1.5;
-  for (const {anchor,x,y} of badges) wallElevationLine(ctx, anchor, {x,y});
-  for (const {box,label,x,y} of badges) {
-    ctx.fillStyle = "#fff";
-    ctx.fillRect(box.x, box.y, box.w, box.h);
-    ctx.strokeRect(box.x, box.y, box.w, box.h);
-    ctx.fillStyle = "#30271f";
-    ctx.fillText(label, x, y);
+    const rect = wallElevationWorkRect(fit, item);
+    const ink = ctx.measureText(label);
+    const box = wallElevationNumberBox(rect,
+      Math.max(1, ink.actualBoundingBoxLeft + ink.actualBoundingBoxRight),
+      Math.max(1, ink.actualBoundingBoxAscent + ink.actualBoundingBoxDescent), fit.scale, settings);
+    const color = wallElevationNumberColor(ctx, box);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(rect.x, rect.y, rect.w, rect.h);
+    ctx.clip();
+    ctx.translate(box.x, box.y);
+    ctx.scale(box.fontScale, box.fontScale);
+    ctx.fillStyle = color;
+    ctx.fillText(label, ink.actualBoundingBoxLeft, ink.actualBoundingBoxAscent);
+    ctx.restore();
   }
 }
 
@@ -275,7 +304,7 @@ async function wallElevationPage(planName, elevation, works, index, count, commo
   const [width, height] = wallElevationPageSize(wall);
   canvas.width = width;
   canvas.height = height;
-  const ctx = canvas.getContext("2d", {alpha: false});
+  const ctx = canvas.getContext("2d", {alpha: false, willReadFrequently: settings.numbering});
   if (!ctx) throw Error("壁面図を描画できませんでした。");
   const fit = wallElevationFit(wall, width, height, commonScale);
   ctx.fillStyle = "#fff";
@@ -290,7 +319,7 @@ async function wallElevationPage(planName, elevation, works, index, count, commo
   ctx.fillText(name, 64, 100, width - 128);
   ctx.font = `500 23px ${wallElevationFont}`;
   ctx.fillText(`壁面図  /  幅 ${wallElevationNumber.format(wall.width)} × 高さ ${wallElevationNumber.format(wall.height)} mm  /  ${wall.items.length}点`, 65, 143, width - 130);
-  ctx.fillStyle = "#faf9f4";
+  ctx.fillStyle = settings.wallColor;
   ctx.fillRect(fit.x,fit.y,fit.w,fit.h);
   ctx.lineWidth = 2;
   ctx.strokeStyle = "#4f5f55";
@@ -313,8 +342,8 @@ async function wallElevationPage(planName, elevation, works, index, count, commo
         images.forEach(image => image?.close());
       }
     }
-    const labels = settings.dimensions ? wallElevationMeasure(ctx, wall, fit, width, height) : [];
-    if (settings.numbering) wallElevationDrawNumbers(ctx, fit, placements, width, height, labels);
+    if (settings.dimensions) wallElevationMeasure(ctx, wall, fit, width, height, settings.wallColor);
+    if (settings.numbering) wallElevationDrawNumbers(ctx, fit, placements, settings);
     ctx.font = `500 19px ${wallElevationFont}`;
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
@@ -402,25 +431,24 @@ async function exportExhibitionElevation(format, scope) {
     }
     const rows = settings.includeList ? wallElevationListRows(elevations, works) : [];
     const list = rows.length ? await renderSavedListPages(`${name} 作品リスト`, rows, report, showImages) : null;
-    const zip = format === "jpg" && (wallPages.length > 1 || Boolean(list));
-    let blob;
+    const baseFilename = name.replace(/[<>:"/\\|?*\u0000-\u001f]/gu, "_").slice(0, 110);
+    const filename = baseFilename + (list ? " 壁面図・作品リスト" : " 壁面図");
+    let files;
     if (format === "pdf") {
       const listPages = list?.pages.map(jpeg => ({jpeg, width: listExportWidth, height: listExportHeight})) || [];
-      blob = wallElevationPDF([...wallPages, ...listPages]);
-    } else if (zip) {
-      report("JPEGをZIPにまとめています。");
-      const files = listPageFiles(wallPages.map(page => page.jpeg), list ? "壁面図" : "page");
-      if (list) files.push(...listPageFiles(list.pages, "作品リスト"));
-      blob = await zipListFiles(files);
+      files = [{name: `${filename}.pdf`, blob: wallElevationPDF([...wallPages, ...listPages])}];
     } else {
-      blob = wallPages[0].jpeg;
+      files = listPageFiles(wallPages.map(page => page.jpeg), list ? "壁面図" : "page");
+      if (list) files.push(...listPageFiles(list.pages, "作品リスト"));
     }
-    const extension = zip ? "zip" : format;
-    const filename = name.replace(/[<>:"/\\|?*\u0000-\u001f]/gu,"_").slice(0,110) +
-      (list ? " 壁面図・作品リスト" : " 壁面図");
-    downloadCatalogFile(blob,`${filename}.${extension}`);
+    if (list) files.push({name: `${baseFilename} 作品リスト.csv`, blob: savedListCSV(name, rows)});
+    const zip = files.length > 1;
+    if (zip) report("ファイルをZIPにまとめています。");
+    downloadCatalogFile(zip ? await zipListFiles(files) : files[0].blob, `${filename}.${zip ? "zip" : format}`);
     const unavailable = wallPages.reduce((sum,page) => sum + page.unavailable,0);
-    const message = `${list ? "壁面図と作品リスト" : "壁面図"}を${zip ? "JPEG入りのZIP" : format === "pdf" ? "PDF" : "JPEG"}で書き出しました。` +
+    const style = format === "pdf" ? "PDF" : "JPEG";
+    const message = (list ? `壁面図と作品リストをZIPで書き出しました（${style}・CSV）。` :
+      `壁面図を${zip ? "JPEG入りのZIP" : style}で書き出しました。`) +
       (settings.includeList && !list ? " 対象の壁面に作品がないため、作品リストはありません。" : "") +
       (unavailable ? ` 画像のない配置・取得できなかった配置 ${unavailable}件は枠で表示しました。` : "") +
       (list?.unavailable ? ` 作品リストでは画像を取得できなかった配置が${list.unavailable}件あります。` : "");
