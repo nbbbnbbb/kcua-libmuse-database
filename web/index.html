@@ -9,15 +9,15 @@
   <title>収蔵品一覧ー資料館データベース</title>
   <link rel="icon" type="image/png" sizes="32x32" href="./favicon.png">
   <link rel="stylesheet" href="./style.css">
-  <link rel="stylesheet" href="./exhibition.css?v=artwork-drop-1">
+  <link rel="stylesheet" href="./exhibition.css?v=wall-pdf-settings-1">
   <script src="./chronology.js" defer></script>
   <script src="./timeline.js" defer></script>
   <script src="./network.js" defer></script>
   <script src="./gallery-display.js" defer></script>
   <script src="./gallery-defaults-cloud.js" defer></script>
-  <script src="./list-export.js" defer></script>
+  <script src="./list-export.js?v=wall-pdf-settings-1" defer></script>
   <script src="./lists.js?v=open-shared-lists-1" defer></script>
-  <script src="./wall-elevation-export.js" defer></script>
+  <script src="./wall-elevation-export.js?v=wall-pdf-settings-1" defer></script>
   <script src="./exhibition.js?v=public-plan-links-1" defer></script>
   <script src="./exhibition-history.js" defer></script>
   <script src="./view-history.js" defer></script>
@@ -325,6 +325,36 @@
           <legend>作品リスト</legend>
           <label class="checkbox"><input type="checkbox" name="includeList" aria-describedby="elevationListHint">作品リストも同時に書き出す</label>
           <p class="hint" id="elevationListHint">作品リスト付きのPDF、または壁面図と作品リストのJPEGを、CSVと一緒にZIPで保存します。同時出力するリストにも画像の表示設定が反映されます。</p>
+        </fieldset>
+        <fieldset>
+          <legend>PDFの書体と表示項目</legend>
+          <label class="elevation-settings-row">PDF全体の書体
+            <select name="pdfFont">
+              <option value="gothic">ゴシック</option>
+              <option value="mincho">明朝</option>
+            </select>
+          </label>
+          <fieldset class="elevation-pdf-fields" aria-describedby="elevationPdfFieldsHint">
+            <legend>末尾の作品リストに載せる項目</legend>
+            <div class="elevation-field-options">
+              <label class="checkbox"><input type="checkbox" name="pdfListFields" value="image" checked>作品画像</label>
+              <label class="checkbox"><input type="checkbox" name="pdfListFields" value="placementNumber" checked disabled>配置番号</label>
+              <label class="checkbox"><input type="checkbox" name="pdfListFields" value="title" checked>作品名</label>
+              <label class="checkbox"><input type="checkbox" name="pdfListFields" value="id" checked>資料番号</label>
+              <label class="checkbox"><input type="checkbox" name="pdfListFields" value="wallName" checked>壁面</label>
+              <label class="checkbox"><input type="checkbox" name="pdfListFields" value="artist" checked>作者</label>
+              <label class="checkbox"><input type="checkbox" name="pdfListFields" value="date" checked>制作年</label>
+              <label class="checkbox"><input type="checkbox" name="pdfListFields" value="size" checked>法量</label>
+              <label class="checkbox"><input type="checkbox" name="pdfListFields" value="collection">コレクション</label>
+              <label class="checkbox"><input type="checkbox" name="pdfListFields" value="attribute">資料の属性</label>
+              <label class="checkbox"><input type="checkbox" name="pdfListFields" value="form">形態・員数</label>
+              <label class="checkbox"><input type="checkbox" name="pdfListFields" value="technique">技法</label>
+              <label class="checkbox"><input type="checkbox" name="pdfListFields" value="material">材質</label>
+              <label class="checkbox"><input type="checkbox" name="pdfListFields" value="tags">目録タグ</label>
+              <label class="checkbox"><input type="checkbox" name="pdfListFields" value="remark">備考</label>
+            </div>
+            <p class="hint" id="elevationPdfFieldsHint">PDFの同時書き出しに適用します。作品画像と配置番号を載せるには、図面側の表示設定もオンにしてください。</p>
+          </fieldset>
         </fieldset>
         <fieldset>
           <legend>全壁面の書き出し</legend>

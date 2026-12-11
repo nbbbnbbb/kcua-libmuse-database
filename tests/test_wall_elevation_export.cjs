@@ -7,11 +7,12 @@ const vm = require("node:vm");
 const code = fs.readFileSync(path.join(__dirname, "../web/wall-elevation-export.js"), "utf8");
 const listCode = fs.readFileSync(path.join(__dirname, "../web/list-export.js"), "utf8");
 const {wallElevationPageSize, wallElevationFit, wallElevationPDF, wallElevationNormalizeSettings,
-  wallElevationPlacements, wallElevationListRows, wallElevationNumberBox, savedListCSV, listPageFiles, zipListFiles} =
-  vm.runInNewContext(code + "\n" + listCode + `\n({wallElevationPageSize, wallElevationFit, wallElevationPDF,
+  wallElevationPlacements, wallElevationListRows, wallElevationNumberBox, savedListCSV, listExportLayout, listPageFiles, zipListFiles} =
+  vm.runInNewContext(listCode + "\n" + code + `\n({wallElevationPageSize, wallElevationFit, wallElevationPDF,
     wallElevationNormalizeSettings, wallElevationPlacements, wallElevationListRows, wallElevationNumberBox,
-    savedListCSV, listPageFiles, zipListFiles})`, {
-    Blob, Intl, TextEncoder, Uint8Array, titleOf: work => work.title,
+    savedListCSV, listExportLayout, listPageFiles, zipListFiles})`, {
+    Blob, Intl, TextEncoder, Uint8Array, titleOf: work => work.title, artistOf: work => work.artist,
+    dateOf: work => work.date_label, display: (value, fallback) => value || fallback,
   });
 
 test("all wall pages can use one px/mm scale without cropping", () => {
@@ -53,13 +54,44 @@ test("settings have safe defaults and retain valid saved options", () => {
     dimensions: true, images: true, outlineOnly: false, wallColor: "#faf9f4",
     customFill: false, fillColor: "#efede6", customOutline: false, outlineColor: "#333333",
     numbering: false, numberScope: "wall", numberPosition: "middle-center", numberOffsetX: 0, numberOffsetY: 0,
-    includeList: false, commonScale: true,
+    includeList: false, commonScale: true, pdfFont: "gothic",
+    pdfListFields: defaults.pdfListFields,
   });
+  assert.deepEqual(Array.from(defaults.pdfListFields), ["image", "placementNumber", "title", "id", "wallName", "artist", "date", "size"]);
   const saved = {images: false, numberScope: "all", customOutline: true, outlineColor: "#ff0000"};
   assert.deepEqual({...wallElevationNormalizeSettings(saved)}, {...defaults, ...saved});
   assert.deepEqual({...wallElevationNormalizeSettings({wallColor: "red", fillColor: "#abcdef",
     numberPosition: "constructor", numberOffsetX: 30001, numberOffsetY: -23})},
     {...defaults, fillColor: "#abcdef", numberOffsetY: -23});
+});
+
+test("PDF font and selected artwork fields are restored independently of other settings", () => {
+  const options = wallElevationNormalizeSettings({pdfFont: "mincho", pdfListFields: ["remark", "title", "title", "invalid"]});
+  assert.equal(options.pdfFont, "mincho");
+  assert.deepEqual(Array.from(options.pdfListFields), ["title", "remark"]);
+  const defaults = wallElevationNormalizeSettings({pdfFont: "unknown", pdfListFields: "title"});
+  assert.equal(defaults.pdfFont, "gothic");
+  assert.ok(defaults.pdfListFields.includes("image"));
+});
+
+test("only selected appendix details render, with long remarks continuing across pages", () => {
+  const context = {measureText: text => ({width: text.length * 25})};
+  const work = {id: "2000", title: "掛幅", artist: "作者名", date_label: "1900年", wallName: "北壁",
+    placementNumber: 3, scopes: [], image: "/work.jpg", technique: "着色", remark: "備考の続き".repeat(440)};
+  const layout = listExportLayout(context, "作品リスト", [work], {font: "Mincho", fields: ["placementNumber", "date", "technique", "remark"]});
+  assert.equal(layout.font, "Mincho");
+  assert.equal(layout.showImages, false);
+  assert.ok(layout.pages.length > 1);
+  const rows = layout.pages.flat();
+  assert.deepEqual(Array.from(rows[0].title), ["No. 3"]);
+  assert.ok(rows.every(row => row.top + row.height <= 1654 && !row.showImage));
+  const details = rows.flatMap(row => row.details).join("");
+  assert.match(details, /^1900年技法 着色備考 /);
+  assert.ok(details.endsWith(work.remark));
+  assert.doesNotMatch(details, /掛幅|作者名|北壁|資料番号|画像 /);
+  const noImage = listExportLayout(context, "作品リスト", [work], {showImages: false, fields: ["image", "title"]});
+  assert.equal(noImage.showImages, false);
+  assert.deepEqual(Array.from(noImage.pages[0][0].title), ["掛幅"]);
 });
 
 test("number positions and wall-scale offsets stay inside even very small artwork rectangles", () => {

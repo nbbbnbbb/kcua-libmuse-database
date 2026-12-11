@@ -132,6 +132,9 @@
 .elevation-color input { width: 3rem; min-height: 2rem; padding: .2rem; }
 .elevation-offsets label { display: grid; gap: .2rem; }
 .elevation-offsets input { width: 8rem; max-width: 100%; }
+.elevation-settings-content .elevation-pdf-fields { border: 0; padding: .35rem 0 0; }
+.elevation-pdf-fields legend { padding: 0; font-size: .95rem; }
+.elevation-field-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); gap: .35rem .65rem; }
 .elevation-settings-actions { justify-content: space-between; padding: .65rem 1rem; border-top: 1px solid var(--line); }
 .wall-board-surface{position:relative;width:calc(var(--wall-width)*var(--wall-scale))}
 .wall-canvas{position:relative;width:calc(var(--wall-width)*var(--wall-scale));height:calc(var(--wall-height)*var(--wall-scale));background:#fcfbf7;outline:1px solid #626b6d;overflow:hidden}

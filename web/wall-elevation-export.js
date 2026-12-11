@@ -1,7 +1,7 @@
 "use strict";
 
 // Export from the saved geometry in millimetres, independently of viewport/zoom.
-const wallElevationFont = '"Yu Gothic UI", "Hiragino Kaku Gothic ProN", Meiryo, sans-serif';
+const wallElevationMinchoFont = '"Yu Mincho", YuMincho, "Hiragino Mincho ProN", "Hiragino Mincho Pro", "Noto Serif CJK JP", "Noto Serif JP", "MS PMincho", "MS Mincho", serif';
 const wallElevationNumber = new Intl.NumberFormat("ja-JP", {maximumFractionDigits: 1});
 const wallElevationNumberPositions = {
   "top-left": [0, 0], "top-center": [.5, 0], "top-right": [1, 0],
@@ -12,7 +12,7 @@ const wallElevationDefaults = Object.freeze({
   dimensions: true, images: true, outlineOnly: false, wallColor: "#faf9f4",
   customFill: false, fillColor: "#efede6", customOutline: false, outlineColor: "#333333",
   numbering: false, numberScope: "wall", numberPosition: "middle-center", numberOffsetX: 0, numberOffsetY: 0,
-  includeList: false, commonScale: true,
+  includeList: false, commonScale: true, pdfFont: "gothic", pdfListFields: listExportDefaultFields,
 });
 let wallElevationSettings = wallElevationDefaults;
 
@@ -22,6 +22,11 @@ function wallElevationNormalizeSettings(saved) {
     if (typeof value === "boolean" && typeof saved?.[key] === "boolean") settings[key] = saved[key];
   }
   if (saved?.numberScope === "all") settings.numberScope = "all";
+  if (saved?.pdfFont === "mincho") settings.pdfFont = "mincho";
+  if (Array.isArray(saved?.pdfListFields)) {
+    settings.pdfListFields = [...listExportDefaultFields, ...Object.keys(listExportAdditionalFields)]
+      .filter(name => saved.pdfListFields.includes(name));
+  }
   if (typeof saved?.numberPosition === "string" && Object.hasOwn(wallElevationNumberPositions, saved.numberPosition)) {
     settings.numberPosition = saved.numberPosition;
   }
@@ -44,6 +49,8 @@ function bindWallElevationSettings() {
   const dialog = $("#exhibitionElevationSettings");
   const form = dialog.querySelector("form");
   const field = name => form.elements.namedItem(name);
+  const pdfFields = [...form.querySelectorAll('[name="pdfListFields"]')];
+  const titleOption = pdfFields.find(input => input.value === "title");
   const updateControls = () => {
     const outlineOnly = field("outlineOnly").checked;
     field("images").disabled = outlineOnly;
@@ -53,10 +60,17 @@ function bindWallElevationSettings() {
     for (const name of ["numberScope", "numberPosition", "numberOffsetX", "numberOffsetY"]) {
       field(name).disabled = !field("numbering").checked;
     }
+    for (const input of pdfFields) {
+      if (input.value === "image") input.disabled = outlineOnly || !field("images").checked;
+      if (input.value === "placementNumber") input.disabled = !field("numbering").checked;
+    }
+    titleOption.setCustomValidity("");
   };
   const populate = settings => {
     for (const [name, value] of Object.entries(settings)) {
-      if (typeof value === "boolean") field(name).checked = value;
+      if (name === "pdfListFields") {
+        pdfFields.forEach(input => input.checked = value.includes(input.value));
+      } else if (typeof value === "boolean") field(name).checked = value;
       else field(name).value = value;
     }
     updateControls();
@@ -70,7 +84,14 @@ function bindWallElevationSettings() {
   form.addEventListener("change", updateControls);
   form.addEventListener("submit", event => {
     if (event.submitter?.value !== "save") return;
+    if (field("includeList").checked && !pdfFields.some(input => input.checked && !input.disabled)) {
+      event.preventDefault();
+      titleOption.setCustomValidity("PDFの作品リストに載せる項目を1つ以上選んでください。");
+      titleOption.reportValidity();
+      return;
+    }
     const values = Object.keys(wallElevationDefaults).map(name => {
+      if (name === "pdfListFields") return [name, pdfFields.filter(input => input.checked).map(input => input.value)];
       const input = field(name);
       if (input.type === "checkbox") return [name, input.checked];
       if (input.type === "number") return [name, input.valueAsNumber];
@@ -151,7 +172,7 @@ function wallElevationBoxIsClear(box, labels) {
     box.y + box.h + 4 < other.y || other.y + other.h + 4 < box.y);
 }
 
-function wallElevationMeasure(ctx, wall, fit, width, height, wallColor) {
+function wallElevationMeasure(ctx, wall, fit, width, height, wallColor, font) {
   const marks = [];
   const labels = [];
   const toPx = p => ({x: fit.x + p.x * fit.scale, y: fit.y + p.y * fit.scale});
@@ -178,7 +199,7 @@ function wallElevationMeasure(ctx, wall, fit, width, height, wallColor) {
       ctx.fill();
     }
   }
-  ctx.font = `600 24px ${wallElevationFont}`;
+  ctx.font = `600 24px ${font}`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   for (const {p,q,label} of marks) {
@@ -212,7 +233,7 @@ function wallElevationWorkRect(fit, item) {
   return {x: fit.x + item.x * scale, y: fit.y + item.y * scale, w: w * scale, h: h * scale};
 }
 
-function wallElevationWork(ctx, fit, item, image, settings, showImages) {
+function wallElevationWork(ctx, fit, item, image, settings, showImages, font) {
   const {scale} = fit;
   const mount = item.mount ?? {side: 0, top: 0, bottom: 0};
   const rect = wallElevationWorkRect(fit, item);
@@ -234,7 +255,7 @@ function wallElevationWork(ctx, fit, item, image, settings, showImages) {
     ctx.fillStyle = "#544b3c";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.font = `500 19px ${wallElevationFont}`;
+    ctx.font = `500 19px ${font}`;
     ctx.fillText("画像なし", artX+w/2, artY+h/2, w-6);
   }
   ctx.strokeStyle = settings.customOutline ? settings.outlineColor : "#75716a";
@@ -274,8 +295,8 @@ function wallElevationNumberColor(ctx, box) {
   return sum / (pixels.length / 4) < .18 ? "#ffffff" : "#000000";
 }
 
-function wallElevationDrawNumbers(ctx, fit, placements, settings) {
-  ctx.font = `700 28px ${wallElevationFont}`;
+function wallElevationDrawNumbers(ctx, fit, placements, settings, font) {
+  ctx.font = `700 28px ${font}`;
   ctx.textAlign = "left";
   ctx.textBaseline = "alphabetic";
   for (const {item, placementNumber} of placements) {
@@ -298,7 +319,7 @@ function wallElevationDrawNumbers(ctx, fit, placements, settings) {
   }
 }
 
-async function wallElevationPage(planName, elevation, works, index, count, commonScale, settings) {
+async function wallElevationPage(planName, elevation, works, index, count, commonScale, settings, font) {
   const {wall, name, placements} = elevation;
   const canvas = document.createElement("canvas");
   const [width, height] = wallElevationPageSize(wall);
@@ -311,13 +332,13 @@ async function wallElevationPage(planName, elevation, works, index, count, commo
   ctx.fillRect(0,0,width,height);
   ctx.textAlign = "left";
   ctx.textBaseline = "middle";
-  ctx.font = `500 23px ${wallElevationFont}`;
+  ctx.font = `500 23px ${font}`;
   ctx.fillStyle = "#426158";
   ctx.fillText(planName, 64, 51, width - 128);
-  ctx.font = `700 43px ${wallElevationFont}`;
+  ctx.font = `700 43px ${font}`;
   ctx.fillStyle = "#1e362c";
   ctx.fillText(name, 64, 100, width - 128);
-  ctx.font = `500 23px ${wallElevationFont}`;
+  ctx.font = `500 23px ${font}`;
   ctx.fillText(`壁面図  /  幅 ${wallElevationNumber.format(wall.width)} × 高さ ${wallElevationNumber.format(wall.height)} mm  /  ${wall.items.length}点`, 65, 143, width - 130);
   ctx.fillStyle = settings.wallColor;
   ctx.fillRect(fit.x,fit.y,fit.w,fit.h);
@@ -336,15 +357,15 @@ async function wallElevationPage(planName, elevation, works, index, count, commo
         group.forEach((item,i) => {
           if (images[i]) pageCredits.add(savedListImageCredit(works.get(item.work)));
           else if (showImages) unavailable++;
-          wallElevationWork(ctx, fit, item, images[i], settings, showImages);
+          wallElevationWork(ctx, fit, item, images[i], settings, showImages, font);
         });
       } finally {
         images.forEach(image => image?.close());
       }
     }
-    if (settings.dimensions) wallElevationMeasure(ctx, wall, fit, width, height, settings.wallColor);
-    if (settings.numbering) wallElevationDrawNumbers(ctx, fit, placements, settings);
-    ctx.font = `500 19px ${wallElevationFont}`;
+    if (settings.dimensions) wallElevationMeasure(ctx, wall, fit, width, height, settings.wallColor, font);
+    if (settings.numbering) wallElevationDrawNumbers(ctx, fit, placements, settings, font);
+    ctx.font = `500 19px ${font}`;
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
     ctx.fillStyle = "#426158";
@@ -413,6 +434,7 @@ async function exportExhibitionElevation(format, scope) {
     status.textContent = message;
   };
   const showImages = settings.images && !settings.outlineOnly;
+  const font = format === "pdf" && settings.pdfFont === "mincho" ? wallElevationMinchoFont : listExportFont;
   const ids = new Set(showImages || settings.includeList ?
     elevations.flatMap(({placements}) => placements.map(({item}) => item.work)) : []);
   wallPlanner.exporting = true;
@@ -427,10 +449,11 @@ async function exportExhibitionElevation(format, scope) {
       wallElevationFit(wall, ...wallElevationPageSize(wall)).scale)) : Infinity;
     for (const [index, elevation] of elevations.entries()) {
       report(`壁面図を作成中（${index + 1} / ${elevations.length}）`);
-      wallPages.push(await wallElevationPage(planName, elevation, works, index, elevations.length, commonScale, settings));
+      wallPages.push(await wallElevationPage(planName, elevation, works, index, elevations.length, commonScale, settings, font));
     }
     const rows = settings.includeList ? wallElevationListRows(elevations, works) : [];
-    const list = rows.length ? await renderSavedListPages(`${name} 作品リスト`, rows, report, showImages) : null;
+    const fields = format === "pdf" ? settings.pdfListFields : listExportDefaultFields;
+    const list = rows.length ? await renderSavedListPages(`${name} 作品リスト`, rows, report, {showImages, font, fields}) : null;
     const baseFilename = name.replace(/[<>:"/\\|?*\u0000-\u001f]/gu, "_").slice(0, 110);
     const filename = baseFilename + (list ? " 壁面図・作品リスト" : " 壁面図");
     let files;

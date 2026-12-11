@@ -5,6 +5,16 @@ const listExportHeight = 1754;
 const listExportMargin = 70;
 const listExportFont = '"Yu Gothic UI", "Hiragino Kaku Gothic ProN", Meiryo, sans-serif';
 const listExportText = new TextEncoder();
+const listExportDefaultFields = Object.freeze(["image", "placementNumber", "title", "id", "wallName", "artist", "date", "size"]);
+const listExportAdditionalFields = {
+  collection: ["コレクション", work => work.scopes?.map(scope => scopes[scope]?.[1]).filter(Boolean).join("、")],
+  attribute: ["資料の属性", work => work.attribute],
+  form: ["形態・員数", work => work.form],
+  technique: ["技法", work => work.technique],
+  material: ["材質", work => work.material],
+  tags: ["目録タグ", work => work.catalog_tags?.join("、")],
+  remark: ["備考", work => work.remark],
+};
 
 function downloadCatalogFile(blob, filename) {
   const url = URL.createObjectURL(blob);
@@ -57,37 +67,61 @@ function wrapListText(context, text, width) {
   return lines;
 }
 
-function listExportLayout(context, name, works, showImages) {
+function listExportLayout(context, name, works, {font = listExportFont, showImages = true, fields = listExportDefaultFields} = {}) {
   const margin = listExportMargin;
-  context.font = `700 46px ${listExportFont}`;
+  const visible = new Set(fields);
+  showImages = showImages && visible.has("image");
+  const extraFields = Object.entries(listExportAdditionalFields).filter(([field]) => visible.has(field));
+  context.font = `700 46px ${font}`;
   const heading = wrapListText(context, name, listExportWidth - 2 * margin);
   const start = margin + heading.length * 58 + 64;
   const textLeft = margin + (showImages ? 270 : 0);
   const textWidth = listExportWidth - margin - textLeft;
+  const bottom = listExportHeight - 100;
+  const rowSpace = bottom - start - 40;
   const pages = [];
   let rows = [], top = start;
   for (const work of works) {
-    context.font = `700 29px ${listExportFont}`;
-    const prefix = work.placementNumber === undefined ? "" : `No. ${work.placementNumber}　`;
-    const title = wrapListText(context, prefix + titleOf(work), textWidth);
-    context.font = `23px ${listExportFont}`;
-    const details = [`資料番号 ${work.id}`,
-      work.wallName ? `壁面 ${work.wallName}` : "",
-      work.scopes ? `${artistOf(work)}  ·  ${dateOf(work)}` : "",
-      display(work.size_label, "") ? `法量 ${work.size_label}` : "",
+    context.font = `700 29px ${font}`;
+    const name = visible.has("title") ? titleOf(work) : "";
+    const placement = visible.has("placementNumber") && work.placementNumber !== undefined ? `No. ${work.placementNumber}` : "";
+    const title = wrapListText(context, [placement, name].filter(Boolean).join("　"), textWidth);
+    context.font = `23px ${font}`;
+    const attribution = work.scopes ? [
+      visible.has("artist") ? artistOf(work) : "", visible.has("date") ? dateOf(work) : "",
+    ].filter(Boolean).join("  ·  ") : "";
+    const details = [
+      visible.has("id") ? `資料番号 ${work.id}` : "",
+      visible.has("wallName") && work.wallName ? `壁面 ${work.wallName}` : "",
+      attribution,
+      visible.has("size") && display(work.size_label, "") ? `法量 ${work.size_label}` : "",
+      ...extraFields.map(([, [label, valueOf]]) => {
+        const value = display(valueOf(work), "");
+        return value ? `${label} ${value}` : "";
+      }),
       showImages && savedListImageCredit(work) ? `画像 ${savedListImageCredit(work)}` : "",
     ].flatMap((text) => wrapListText(context, text, textWidth));
-    const height = Math.max(showImages ? 178 : 0, 40 + title.length * 38 + details.length * 33);
-    if (rows.length && top + height > listExportHeight - 100) {
-      pages.push(rows);
-      rows = [];
-      top = start;
-    }
-    rows.push({work, top, height, title, details});
-    top += height;
+    if (!title.length && !details.length && !showImages) details.push("選択した項目の記載なし");
+    let titleIndex = 0, detailIndex = 0, showImage = showImages;
+    do {
+      // A long catalog entry can continue on subsequent pages without repeating its image.
+      const rowTitle = title.slice(titleIndex, titleIndex + Math.floor(rowSpace / 38));
+      const rowDetails = details.slice(detailIndex, detailIndex + Math.floor((rowSpace - rowTitle.length * 38) / 33));
+      const height = Math.max(showImage ? 178 : 0, 40 + rowTitle.length * 38 + rowDetails.length * 33);
+      if (rows.length && top + height > bottom) {
+        pages.push(rows);
+        rows = [];
+        top = start;
+      }
+      rows.push({work, top, height, title: rowTitle, details: rowDetails, showImage});
+      top += height;
+      titleIndex += rowTitle.length;
+      detailIndex += rowDetails.length;
+      showImage = false;
+    } while (titleIndex < title.length || detailIndex < details.length);
   }
   if (rows.length) pages.push(rows);
-  return {heading, pages, start, showImages, textLeft};
+  return {heading, pages, start, font, showImages, textLeft};
 }
 
 async function listExportImage(work) {
@@ -115,7 +149,7 @@ async function listExportImage(work) {
 
 function drawListExportPage(context, layout, page, total, images) {
   const left = listExportMargin, right = listExportWidth - left;
-  const {heading, pages, start, showImages, textLeft} = layout;
+  const {heading, pages, start, font, textLeft} = layout;
   const rule = (y) => {
     context.fillStyle = "#ccd5cc";
     context.fillRect(left, y, right - left, 1);
@@ -124,16 +158,16 @@ function drawListExportPage(context, layout, page, total, images) {
   context.fillRect(0, 0, listExportWidth, listExportHeight);
   context.textBaseline = "top";
   context.fillStyle = "#243c32";
-  context.font = `700 46px ${listExportFont}`;
+  context.font = `700 46px ${font}`;
   heading.forEach((line, index) => context.fillText(line, left, left + index * 58));
-  context.font = `24px ${listExportFont}`;
+  context.font = `24px ${font}`;
   context.fillText(`${number.format(total)}件`, left, start - 42);
   rule(start);
 
-  pages[page].forEach(({work, top, height, title, details}, index) => {
+  pages[page].forEach(({work, top, height, title, details, showImage}, index) => {
     const pictureTop = top + 18;
     const image = images[index];
-    if (showImages) {
+    if (showImage) {
       context.fillStyle = "#f2f4ef";
       context.fillRect(left, pictureTop, 234, 142);
       if (image) {
@@ -142,22 +176,22 @@ function drawListExportPage(context, layout, page, total, images) {
         context.drawImage(image, left + (234 - width) / 2, pictureTop + (142 - height) / 2, width, height);
       } else {
         context.fillStyle = "#566259";
-        context.font = `20px ${listExportFont}`;
+        context.font = `20px ${font}`;
         const label = work.image ? "画像を取得できません" : "画像なし";
         context.fillText(label, left + (234 - context.measureText(label).width) / 2, pictureTop + 61);
       }
     }
     context.fillStyle = "#242c25";
-    context.font = `700 29px ${listExportFont}`;
+    context.font = `700 29px ${font}`;
     title.forEach((line, row) => context.fillText(line, textLeft, pictureTop + row * 38));
     context.fillStyle = "#48564e";
-    context.font = `23px ${listExportFont}`;
+    context.font = `23px ${font}`;
     details.forEach((line, row) => context.fillText(line, textLeft, pictureTop + title.length * 38 + row * 33));
     rule(top + height);
   });
   rule(listExportHeight - 92);
   context.fillStyle = "#566259";
-  context.font = `22px ${listExportFont}`;
+  context.font = `22px ${font}`;
   context.fillText("京都市立芸術大学芸術資料館　資料データベース", left, listExportHeight - 72);
   const pageNumber = `${page + 1} / ${pages.length}`;
   context.fillText(pageNumber, right - context.measureText(pageNumber).width, listExportHeight - 72);
@@ -262,20 +296,21 @@ async function zipListFiles(entries) {
   return new Blob([...files, ...directory, end.buffer], {type: "application/zip"});
 }
 
-async function renderSavedListPages(name, works, progress, showImages = true) {
+async function renderSavedListPages(name, works, progress, options) {
   const canvas = document.createElement("canvas");
   canvas.width = listExportWidth;
   canvas.height = listExportHeight;
   const context = canvas.getContext("2d", {alpha: false});
   if (!context) throw new Error("書き出し用の画像を作成できませんでした。");
-  const layout = listExportLayout(context, name, works, showImages);
+  const layout = listExportLayout(context, name, works, options);
   const pages = [];
   let unavailable = 0;
   try {
     for (const [index, rows] of layout.pages.entries()) {
       progress(`作品リストを作成中（${index + 1} / ${layout.pages.length}）`);
-      const images = showImages ? await Promise.all(rows.map(({work}) => listExportImage(work))) : [];
-      if (showImages) unavailable += rows.filter(({work}, i) => work.image && !images[i]).length;
+      const images = layout.showImages ? await Promise.all(rows.map(({work, showImage}) =>
+        showImage ? listExportImage(work) : null)) : [];
+      unavailable += rows.filter(({work, showImage}, i) => showImage && work.image && !images[i]).length;
       try {
         drawListExportPage(context, layout, index, works.length, images);
         pages.push(await listPageJPEG(canvas));
