@@ -6,11 +6,13 @@ const vm = require("node:vm");
 
 const code = fs.readFileSync(path.join(__dirname, "../web/wall-elevation-export.js"), "utf8");
 const listCode = fs.readFileSync(path.join(__dirname, "../web/list-export.js"), "utf8");
+const exhibitionCode = fs.readFileSync(path.join(__dirname, "../web/exhibition.js"), "utf8");
 const {wallElevationPageSize, wallElevationFit, wallElevationPDF, wallElevationNormalizeSettings,
-  wallElevationPlacements, wallElevationListRows, wallElevationNumberBox, savedListCSV, listExportLayout, listPageFiles, zipListFiles} =
-  vm.runInNewContext(listCode + "\n" + code + `\n({wallElevationPageSize, wallElevationFit, wallElevationPDF,
+  wallElevationPlacements, wallElevationListRows, wallElevationNumberBox, wallInitializePositions,
+  savedListCSV, listExportLayout, listPageFiles, zipListFiles} =
+  vm.runInNewContext([listCode, exhibitionCode, code].join("\n") + `\n({wallElevationPageSize, wallElevationFit, wallElevationPDF,
     wallElevationNormalizeSettings, wallElevationPlacements, wallElevationListRows, wallElevationNumberBox,
-    savedListCSV, listExportLayout, listPageFiles, zipListFiles})`, {
+    wallInitializePositions, savedListCSV, listExportLayout, listPageFiles, zipListFiles})`, {
     Blob, Intl, TextEncoder, Uint8Array, titleOf: work => work.title, artistOf: work => work.artist,
     dateOf: work => work.date_label, display: (value, fallback) => value || fallback,
   });
@@ -112,10 +114,12 @@ test("number positions and wall-scale offsets stay inside even very small artwor
 });
 
 test("placement numbers match list rows for repeat works and selected walls", async () => {
-  const a = {id: "a", work: "1000", x: 20, y: 0};
-  const b = {id: "b", work: "1000", x: 0, y: 5};
-  const c = {id: "c", work: "2000", x: 0, y: 0};
-  const walls = [{name: "北壁", items: [a,b,c]}, {name: "北壁", items: [{...b, id: "d"}]}];
+  const a = {id: "a", work: "1000", x: 20, y: 0, w: 100, h: 100};
+  const b = {id: "b", work: "1000", x: 0, y: 5, w: 100, h: 100};
+  const c = {id: "c", work: "2000", x: 0, y: 0, w: 100, h: 100};
+  const walls = [{name: "北壁", width: 120, height: 110, items: [a,b,c]},
+    {name: "北壁", width: 120, height: 110, items: [{...b, id: "d"}]}];
+  wallInitializePositions({walls}); // Coordinate-free saved plans are initialized by the editor.
   const grouped = wallElevationPlacements(walls, {numbering: true, numberScope: "wall"});
   assert.deepEqual(Array.from(grouped[0].placements, row => row.item.id), ["c", "b", "a"]);
   assert.deepEqual(Array.from(grouped[0].placements, row => row.placementNumber), [1, 2, 3]);
@@ -132,6 +136,31 @@ test("placement numbers match list rows for repeat works and selected walls", as
   assert.match(csv, /"北壁（2面目）","4","1000","掛幅"/);
   const unnumbered = wallElevationListRows(wallElevationPlacements(walls, {numbering: false}), works);
   assert.doesNotMatch(await savedListCSV("展示案", unnumbered).text(), /配置番号/);
+});
+
+test("numbering follows wall and artwork rows from the top left, including staggered and mounted rectangles", async () => {
+  const item = (work, x, y, h, mount) => ({work, x, y, w: 100, h, mount});
+  const topLeft = {name: "上段左", x: 100, y: 80, height: 3000, items: [
+    item("104", 800, 700, 75, {top: 20, bottom: 20, side: 0}),
+    item("103", 90, 760, 80), item("102", 700, 100, 400), item("101", 100, 160, 800),
+  ]};
+  const topRight = {name: "上段右", x: 4300, y: 10, height: 1350, items: []};
+  const bottomLeft = {name: "下段左", x: 0, y: 2000, height: 1400, items: [item("105", 30, 25, 100)]};
+  const bottomRight = {name: "下段右", x: 4400, y: 1930, height: 1200, items: [item("106", 10, 40, 100)]};
+  const walls = [bottomRight, topRight, bottomLeft, topLeft];
+  const numbered = wallElevationPlacements(walls, {numbering: true, numberScope: "all"});
+  assert.deepEqual(Array.from(numbered, ({wall}) => wall.name), ["上段左", "上段右", "下段左", "下段右"]);
+  const rows = wallElevationListRows(numbered, new Map());
+  assert.deepEqual(Array.from(rows, ({id}) => id), ["101", "102", "103", "104", "105", "106"]);
+  assert.deepEqual(Array.from(rows, ({placementNumber}) => placementNumber), [1,2,3,4,5,6]);
+  const selected = wallElevationListRows(numbered.filter(({wall}) => wall === bottomLeft), new Map());
+  assert.match(await savedListCSV("展示案", selected).text(), /"下段左","5","105"/);
+
+  const perWall = wallElevationListRows(wallElevationPlacements(walls, {numbering: true, numberScope: "wall"}), new Map());
+  assert.deepEqual(Array.from(perWall, ({placementNumber}) => placementNumber), [1,2,3,4,1,1]);
+  assert.equal(walls[0], bottomRight);
+  assert.equal(topLeft.items[0].work, "104");
+  assert.equal(wallElevationPlacements(walls, {numbering: false})[0].wall, bottomRight);
 });
 
 test("combined JPEG archive carries UTF-8 wall and artwork-list page names", async () => {

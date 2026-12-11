@@ -106,13 +106,35 @@ function bindWallElevationSettings() {
   });
 }
 
+function wallElevationRowOrder(items, heightOf) {
+  const rows = [];
+  let row;
+  for (const item of [...items].sort((a, b) => a.y - b.y || a.x - b.x)) {
+    const top = item.y, height = heightOf(item), bottom = top + height;
+    const overlap = row ? Math.min(row.bottom, bottom) - top : 0;
+    if (!row || overlap < Math.min(row.bottom - row.top, height) / 2) {
+      row = {top, bottom, items: [item]};
+      rows.push(row);
+    } else {
+      // Keep the shared vertical band so a tall rectangle cannot chain two rows together.
+      row.top = top;
+      row.bottom = Math.min(row.bottom, bottom);
+      row.items.push(item);
+    }
+  }
+  return rows.flatMap(({items}) => items.sort((a, b) => a.x - b.x || a.y - b.y));
+}
+
 function wallElevationPlacements(walls, settings) {
-  const names = walls.map(wall => wall.name);
+  const orderedWalls = settings.numbering ? wallElevationRowOrder(walls, wall => wall.height) : walls;
+  const names = orderedWalls.map(wall => wall.name);
   let serial = 0;
-  return walls.map((wall, wallIndex) => {
+  return orderedWalls.map((wall, wallIndex) => {
     const name = names.indexOf(wall.name) === names.lastIndexOf(wall.name) ? wall.name :
       `${wall.name}（${wallIndex + 1}面目）`;
-    const placements = [...wall.items].sort((a, b) => a.x - b.x || a.y - b.y).map((item, index) => ({
+    const items = settings.numbering ? wallElevationRowOrder(wall.items, item => wallMountedSize(item).h) :
+      [...wall.items].sort((a, b) => a.x - b.x || a.y - b.y);
+    const placements = items.map((item, index) => ({
       item,
       placementNumber: settings.numbering ? (settings.numberScope === "all" ? ++serial : index + 1) : undefined,
     }));
