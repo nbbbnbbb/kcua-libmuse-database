@@ -9,7 +9,7 @@
   <title>収蔵品一覧ー資料館データベース</title>
   <link rel="icon" type="image/png" sizes="32x32" href="./favicon.png">
   <link rel="stylesheet" href="./style.css">
-  <link rel="stylesheet" href="./exhibition.css?v=wall-pdf-settings-1">
+  <link rel="stylesheet" href="./exhibition.css?v=manual-materials-1">
   <script src="./chronology.js" defer></script>
   <script src="./timeline.js" defer></script>
   <script src="./network.js" defer></script>
@@ -17,8 +17,8 @@
   <script src="./gallery-defaults-cloud.js" defer></script>
   <script src="./list-export.js?v=wall-pdf-settings-1" defer></script>
   <script src="./lists.js?v=open-shared-lists-1" defer></script>
-  <script src="./wall-elevation-export.js?v=wall-numbering-rows-1" defer></script>
-  <script src="./exhibition.js?v=public-plan-links-1" defer></script>
+  <script src="./wall-elevation-export.js?v=manual-materials-1" defer></script>
+  <script src="./exhibition.js?v=manual-materials-1" defer></script>
   <script src="./exhibition-history.js" defer></script>
   <script src="./view-history.js" defer></script>
   <script src="./app.js" defer></script>
@@ -170,6 +170,8 @@
             <label for="exhibitionSource">作品を選ぶ</label><select id="exhibitionSource"></select>
             <p class="hint">作品を壁へドラッグするか、配置ボタン、壁面の順に選びます。</p>
             <div id="exhibitionWorks" class="exhibition-works"></div>
+            <button type="button" id="exhibitionManualAdd" aria-haspopup="dialog">＋ 目録外資料を追加</button>
+            <button type="button" id="exhibitionManualCancel" hidden>配置を取り消す</button>
           </aside>
           <div>
             <div class="exhibition-toolbar">
@@ -229,11 +231,29 @@
                 <span>本紙（幅 × 高さ） <strong id="exhibitionPaperSize"></strong></span>
                 <span>表具込み <output id="exhibitionMountedSize"></output></span>
                 <button type="button" id="exhibitionMoveArtwork">移動先を選ぶ</button>
+                <button type="button" id="exhibitionManualEdit" aria-haspopup="dialog" hidden>資料情報を編集</button>
               </div>
               <p class="hint" id="exhibitionMountStatus" role="status"></p>
             </fieldset>
           </div>
         </div>
+        <dialog id="exhibitionManualDialog" aria-labelledby="exhibitionManualTitle">
+          <form id="exhibitionManualForm" class="wall-manual-form">
+            <h3 id="exhibitionManualTitle">目録外資料を追加</h3>
+            <label>資料名<input name="title" maxlength="120" required autofocus></label>
+            <label>作者<input name="artist" maxlength="100"></label>
+            <label>資料番号・整理番号<input name="reference" maxlength="80"></label>
+            <div class="wall-manual-dimensions">
+              <label>幅（mm）<input name="width" type="number" min="1" max="30000" step="1" required></label>
+              <label>高さ（mm）<input name="height" type="number" min="1" max="15000" step="1" required></label>
+            </div>
+            <p id="exhibitionManualError" class="hint" role="alert"></p>
+            <div class="exhibition-toolbar">
+              <button type="submit" id="exhibitionManualSubmit" class="primary">配置先を選ぶ</button>
+              <button type="button" id="exhibitionManualClose">閉じる</button>
+            </div>
+          </form>
+        </dialog>
         <div id="exhibitionCloud" class="exhibition-toolbar" hidden>
           <label class="sr-only" for="exhibitionPublished">公開案を開く</label><select id="exhibitionPublished"></select>
           <button type="button" id="exhibitionPublish">全利用者に公開</button>
