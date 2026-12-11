@@ -7,9 +7,9 @@ const vm = require("node:vm");
 const code = fs.readFileSync(path.join(__dirname, "../web/wall-elevation-export.js"), "utf8");
 const listCode = fs.readFileSync(path.join(__dirname, "../web/list-export.js"), "utf8");
 const {wallElevationPageSize, wallElevationFit, wallElevationPDF, wallElevationNormalizeSettings,
-  wallElevationPlacements, wallElevationListRows, savedListCSV, listPageFiles, zipListFiles} =
+  wallElevationPlacements, wallElevationListRows, wallElevationNumberBox, savedListCSV, listPageFiles, zipListFiles} =
   vm.runInNewContext(code + "\n" + listCode + `\n({wallElevationPageSize, wallElevationFit, wallElevationPDF,
-    wallElevationNormalizeSettings, wallElevationPlacements, wallElevationListRows,
+    wallElevationNormalizeSettings, wallElevationPlacements, wallElevationListRows, wallElevationNumberBox,
     savedListCSV, listPageFiles, zipListFiles})`, {
     Blob, Intl, TextEncoder, Uint8Array, titleOf: work => work.title,
   });
@@ -50,11 +50,33 @@ test("wall elevation PDF registers each portrait or landscape image as its own A
 test("settings have safe defaults and retain valid saved options", () => {
   const defaults = wallElevationNormalizeSettings(null);
   assert.deepEqual({...defaults}, {
-    dimensions: true, images: true, outlineOnly: false, customOutline: false, outlineColor: "#333333",
-    numbering: false, numberScope: "wall", includeList: false, commonScale: true,
+    dimensions: true, images: true, outlineOnly: false, wallColor: "#faf9f4",
+    customFill: false, fillColor: "#efede6", customOutline: false, outlineColor: "#333333",
+    numbering: false, numberScope: "wall", numberPosition: "middle-center", numberOffsetX: 0, numberOffsetY: 0,
+    includeList: false, commonScale: true,
   });
-  assert.deepEqual({...wallElevationNormalizeSettings({images: false, numberScope: "all", outlineColor: "red", dimensions: "false"})},
-    {...defaults, images: false, numberScope: "all"});
+  const saved = {images: false, numberScope: "all", customOutline: true, outlineColor: "#ff0000"};
+  assert.deepEqual({...wallElevationNormalizeSettings(saved)}, {...defaults, ...saved});
+  assert.deepEqual({...wallElevationNormalizeSettings({wallColor: "red", fillColor: "#abcdef",
+    numberPosition: "constructor", numberOffsetX: 30001, numberOffsetY: -23})},
+    {...defaults, fillColor: "#abcdef", numberOffsetY: -23});
+});
+
+test("number positions and wall-scale offsets stay inside even very small artwork rectangles", () => {
+  const rect = {x: 100, y: 120, w: 90, h: 70};
+  const box = (position, x, y, scale = .5) => ({...wallElevationNumberBox(rect, 25, 20, scale, {
+    numberPosition: position, numberOffsetX: x, numberOffsetY: y,
+  })});
+  assert.deepEqual(box("middle-center", 0, 0), {x:132.5, y:145, w:25, h:20, fontScale:1});
+  assert.deepEqual(box("top-left", 20, 40), {x:115, y:145, w:25, h:20, fontScale:1});
+  assert.deepEqual(box("top-right", 30000, -15000), {x:160, y:125, w:25, h:20, fontScale:1});
+  assert.deepEqual(box("bottom-left", -30000, 15000), {x:105, y:165, w:25, h:20, fontScale:1});
+  const tiny = wallElevationNumberBox({...rect, w: .08, h: .14}, 48, 20, .08, {
+    numberPosition: "bottom-right", numberOffsetX: 30000, numberOffsetY: 15000,
+  });
+  assert.ok(tiny.fontScale > 0 && tiny.fontScale < .01);
+  assert.ok(tiny.x > rect.x && tiny.x + tiny.w < rect.x + .08);
+  assert.ok(tiny.y > rect.y && tiny.y + tiny.h < rect.y + .14);
 });
 
 test("placement numbers match list rows for repeat works and selected walls", async () => {
