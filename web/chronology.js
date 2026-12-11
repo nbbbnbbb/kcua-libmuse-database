@@ -1,5 +1,25 @@
 "use strict";
 
+const chronologyTracks = {
+  university: "大学・資料館",
+  art: "美術・展覧会",
+  society: "京都・社会",
+};
+const eraFormatter = new Intl.DateTimeFormat("ja-JP-u-ca-japanese", {era: "long", year: "numeric", timeZone: "UTC"});
+const eraLabels = new Map();
+
+function eraLabel(year) {
+  if (!eraLabels.has(year)) {
+    const date = new Date(0);
+    date.setUTCFullYear(year, 0, 1);
+    const first = eraFormatter.format(date);
+    date.setUTCFullYear(year, 11, 31);
+    const last = eraFormatter.format(date);
+    eraLabels.set(year, first === last ? first : `${first}・${last}`);
+  }
+  return eraLabels.get(year);
+}
+
 const chronologySources = {
   museum: ["京都市立芸術大学芸術資料館「沿革」", "https://libmuse.kcua.ac.jp/muse/about/"],
   school: ["京都市立芸術大学「本学の概要」", "https://www.kcua.ac.jp/?page_id=6144"],

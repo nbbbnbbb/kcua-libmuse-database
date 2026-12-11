@@ -7,9 +7,10 @@
   <meta name="referrer" content="no-referrer">
   <title>絵を見る｜画の時代、絵の呼吸</title>
   <link rel="icon" type="image/png" sizes="32x32" href="./favicon.png">
-  <link rel="stylesheet" href="./visit.css?v=gallery-2">
+  <link rel="stylesheet" href="./visit.css?v=timeline-1">
   <script src="./visit-config.js?v=gallery-2" defer></script>
-  <script src="./visit.js?v=gallery-3" defer></script>
+  <script src="./visit-shared.js?v=timeline-1" defer></script>
+  <script src="./visit.js?v=timeline-1" defer></script>
 </head>
 <body>
   <header class="mast shell">
@@ -21,6 +22,10 @@
       <div><p class="kicker">COLLECTION GALLERY</p><h1 id="page-title">絵を見る</h1></div>
       <p class="intro">気になる一枚を選ぶと、<br>大きな画像と作品情報が開きます。</p>
     </section>
+    <nav class="visit-views" aria-label="収蔵品の見方">
+      <a href="./visit.html" aria-current="page">絵を見る</a>
+      <a href="./visit-timeline.html">年表で見る</a>
+    </nav>
     <nav class="gallery-controls" aria-label="ギャラリーの表示">
       <div class="chips" id="motifs" aria-label="モチーフで探す">
         <button type="button" data-tag="" aria-pressed="true">すべて</button>
