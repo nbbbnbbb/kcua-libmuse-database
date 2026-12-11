@@ -117,6 +117,18 @@ function restore(){
   selected.clear();
   for(const tag of state.getAll("tag"))if(motifs.includes(tag))selected.add(tag);
 }
+function openLinkedWork(){
+  const id=new URLSearchParams(location.hash.slice(1)).get("work");
+  const work=id&&works.find((item)=>item.id===id);
+  if(work&&!$("#detail").open)openGalleryWork(work);
+}
+function showExhibitCover(){
+  const cover=$("#exhibit-cover"), work=works.find((item)=>item.id==="116040001000");
+  if(!work?.image)return;
+  const image=cover.querySelector("img");
+  image.addEventListener("load",()=>{cover.hidden=false;},{once:true});
+  image.src=work.image;
+}
 function render(reset=true,updateURL=true){
   if(updateURL)shareState();
   for(const b of document.querySelectorAll("[data-tag]"))b.setAttribute("aria-pressed",b.dataset.tag?selected.has(b.dataset.tag):selected.size===0);
@@ -144,6 +156,8 @@ async function initialize(){
     works=(await loadVisitWorks())
       .sort((a,b)=>(featuredIds.get(a.id)??999)-(featuredIds.get(b.id)??999));
     loaded=true;render(true,false);
+    showExhibitCover();
+    openLinkedWork();
   }catch{
     $("#status").textContent="目録を読み込めませんでした。接続を確認してから、もう一度お試しください。";
     $("#retry").hidden=false;
@@ -167,7 +181,10 @@ $("#clear-filters").addEventListener("click",()=>{
 $("#more").addEventListener("click",()=>{displayCount+=pageSize;render(false,false);});
 $("#retry").addEventListener("click",initialize);
 wireVisitDialog();
-window.addEventListener("hashchange",()=>{restore();render(true,false);});
+$("#detail").addEventListener("close",()=>{
+  if(new URLSearchParams(location.hash.slice(1)).has("work"))shareState();
+});
+window.addEventListener("hashchange",()=>{restore();render(true,false);openLinkedWork();});
 const full=$("#full-screen");
 if(document.fullscreenEnabled&&document.documentElement.requestFullscreen){
   full.hidden=false;
