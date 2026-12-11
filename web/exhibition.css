@@ -3,6 +3,12 @@
 .exhibition-toolbar input[type=text]{width:min(250px,75vw)}
 .exhibition-layout{display:grid;grid-template-columns:minmax(165px,230px) minmax(0,1fr);gap:14px}
 .exhibition-source select{width:100%}
+.wall-manual-form,.wall-manual-form label{display:grid;gap:6px}
+.wall-manual-form{width:min(24rem,75vw);padding:1rem}
+.wall-manual-form h3{margin:0 0 8px}
+.wall-manual-form input{width:100%;min-width:0}
+.wall-manual-dimensions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#exhibitionManualError:empty{display:none}
 .exhibition-works{display:grid;gap:6px;max-height:58vh;overflow:auto;margin:8px 0}
 .wall-candidate {
   display: grid;

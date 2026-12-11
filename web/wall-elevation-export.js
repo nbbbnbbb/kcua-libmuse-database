@@ -142,9 +142,18 @@ function wallElevationPlacements(walls, settings) {
   });
 }
 
+function wallManualWork(item) {
+  const {title, artist = "", reference = ""} = item.manual;
+  return {title, artist, id:reference, size_label:wallFormatSize(item), remark:"展示案に登録した目録外資料"};
+}
+
+function wallElevationWorkIds(elevations) {
+  return new Set(elevations.flatMap(({placements}) => placements.flatMap(({item}) => item.work ? [item.work] : [])));
+}
+
 function wallElevationListRows(elevations, works) {
   return elevations.flatMap(({name, placements}) => placements.map(({item, placementNumber}) => ({
-    ...(works.get(item.work) || {id: item.work, title: "目録で資料が見つかりません"}),
+    ...(item.manual ? wallManualWork(item) : works.get(item.work) || {id: item.work, title: "目録で資料が見つかりません"}),
     wallName: name, placementNumber,
   })));
 }
@@ -457,8 +466,7 @@ async function exportExhibitionElevation(format, scope) {
   };
   const showImages = settings.images && !settings.outlineOnly;
   const font = format === "pdf" && settings.pdfFont === "mincho" ? wallElevationMinchoFont : listExportFont;
-  const ids = new Set(showImages || settings.includeList ?
-    elevations.flatMap(({placements}) => placements.map(({item}) => item.work)) : []);
+  const ids = wallElevationWorkIds(showImages || settings.includeList ? elevations : []);
   wallPlanner.exporting = true;
   wallRenderArtworkExportControls();
   report("壁面図を書き出しています。");

@@ -10,6 +10,10 @@ const wallId = (v) => typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-
 const wallWorkId = (v) => typeof v === "string" && /^\d{1,20}$/.test(v);
 const wallInt = (v, low, high) => Number.isInteger(v) && v >= low && v <= high;
 const wallName = (v, max) => typeof v === "string" && v.trim().length > 0 && v.trim().length <= max && !v.includes("\0");
+const wallManualFields = {title:120, artist:100, reference:80};
+const wallValidManual = (v) => v && wallName(v.title,wallManualFields.title) &&
+  ["artist","reference"].every((field) => v[field] === undefined || wallName(v[field],wallManualFields[field]));
+const wallManualPaper = (i) => wallValidManual(i?.manual) && wallInt(i.w,1,30000) && wallInt(i.h,1,15000);
 const wallStore = () => reviewKey + ":wall-drafts-v1";
 const wallKey = (id) => reviewKey + ":wall-public-key:" + id;
 const wallNew = (i) => ({id:wallUuid(), name:"壁面 " + i, width:4000, height:2400, items:[]});
@@ -30,7 +34,8 @@ function wallValidate(plan) {
     ids.add(w.id); count += w.items.length;
     if (count > 250) return false;
     for (const i of w.items) {
-      if (!i || !wallId(i.id) || ids.has(i.id) || !wallWorkId(i.work) ||
+      if (!i || !wallId(i.id) || ids.has(i.id) ||
+        !(i.manual === undefined ? wallWorkId(i.work) : i.work === undefined && wallValidManual(i.manual)) ||
         !wallInt(i.w,1,w.width) || !wallInt(i.h,1,w.height)) return false;
       const m = i.mount;
       if (m !== undefined && (!m || !wallInt(m.side, 0, w.width) || !wallInt(m.top, 0, w.height) ||
@@ -338,6 +343,7 @@ function wallRestoreWorkingState() {
   const item=active.pending?.item;
   if (wallWorkId(work) && wallWork(work)) wallPlanner.pending={work};
   if (wallId(item) && wallLocate(item).i) wallPlanner.pending={item};
+  if (wallManualPaper(active.pending?.paper)) wallPlanner.pending={paper:active.pending.paper};
   if (Array.isArray(active.scroll) && active.scroll.length===2 &&
       active.scroll.every((n)=>Number.isFinite(n) && n>=0)) wallWorkingScroll=active.scroll;
   if (typeof active.wallSnap==="boolean") $("#exhibitionSnap").checked=active.wallSnap;
@@ -471,7 +477,7 @@ let wallPreviewTimer;
 function wallEnsureLinkedWorks() {
   if (state.quarantine !== null || state.quarantineError || wallImagesPending) return;
   const list = state.lists.find((entry) => entry.id === wallPlanner.source);
-  const ids = (list?.works || []).concat(wallPlanner.plan.walls.flatMap((w) => w.items.map((i) => i.work)));
+  const ids = (list?.works || []).concat(wallPlanner.plan.walls.flatMap((w) => w.items.flatMap((i) => i.work ? [i.work] : [])));
   if (!ids.some((id) => !wallWork(id))) return;
   const loading = loadQuarantine();
   if (!loading) return;
@@ -490,6 +496,7 @@ function wallLocate(id) {
 
 const wallFormatSize = ({w, h}) => `${number.format(w)} × ${number.format(h)} mm`;
 const wallArtworkTitle = (i) => {
+  if (i.manual) return i.manual.title;
   const work = wallWork(i.work);
   return work ? titleOf(work) : i.work;
 };
@@ -520,7 +527,7 @@ function bindWallWorkPreview(panel) {
     clearTimeout(wallPreviewTimer);
     if (anchor === wallPreviewAnchor) return;
     const {i} = wallLocate(anchor.dataset.designItem);
-    const work = wallWork(i?.work ?? anchor.dataset.previewWork);
+    const work = i?.manual ? wallManualWork(i) : wallWork(i?.work ?? anchor.dataset.previewWork);
     if (!work) {
       wallHidePreview();
       return;
@@ -533,7 +540,8 @@ function bindWallWorkPreview(panel) {
       ["法量", display(work.size_label, "") || (paper ? wallFormatSize(paper) : "")],
       ["表具込み", i?.mount ? wallFormatSize(wallMountedSize(i)) : ""],
     ];
-    preview.innerHTML = `<strong>${detailButton(work)}</strong><dl>${metadata.filter(([, value]) => value)
+    const title = i?.manual ? escape(work.title) : detailButton(work);
+    preview.innerHTML = `<strong>${title}</strong><dl>${metadata.filter(([, value]) => value)
       .map(([label, value]) => `<dt>${label}</dt><dd>${escape(value)}</dd>`).join("")}</dl>`;
     wallPreviewAnchor = anchor;
     preview.hidden = false;
@@ -566,6 +574,7 @@ function bindWallWorkPreview(panel) {
 
 function wallRenderMountControls() {
   const {i} = wallLocate(wallPlanner.selectedItem);
+  $("#exhibitionManualEdit").hidden = !i?.manual;
   $("#exhibitionMount").hidden = !i;
   $("#exhibitionMountHint").hidden = Boolean(i);
   if (!i) return;
@@ -573,7 +582,7 @@ function wallRenderMountControls() {
   const moving = wallPlanner.pending?.item === i.id;
   const work = wallWork(i.work);
   const title = $("#exhibitionMountTitle");
-  title.textContent = work ? titleOf(work) : i.work;
+  title.textContent = wallArtworkTitle(i);
   title.disabled = !work;
   if (work) title.dataset.detail = work.id;
   else delete title.dataset.detail;
@@ -630,7 +639,7 @@ function wallCanvasPoint(w, canvas, event) {
   };
 }
 function wallArtworkPlacement(w, canvas, payload, event) {
-  const old=wallLocate(payload.item), work=wallWork(payload.work), paper=old.i || wallSize(work);
+  const old=wallLocate(payload.item), work=wallWork(payload.work), paper=old.i ?? payload.paper ?? wallSize(work);
   if (!paper) throw new Error("この作品は寸法を確認できません。");
   if (!old.i && wallPlanner.plan.walls.reduce((n,w)=>n+w.items.length,0)>=250) throw new Error("作品は250点まで配置できます。");
   const size=wallMountedSize(paper);
@@ -643,7 +652,7 @@ function wallArtworkPlacement(w, canvas, payload, event) {
     if (!wallInt(tolerance,1,1000)) throw new Error("吸着の許容差は1～1000 mmの整数で入力してください。");
     pos=wallPlacementSnap(w,paper,pos,tolerance,old.i?.id);
   }
-  return {old, item:{...paper,work:old.i?.work ?? work.id,...pos}};
+  return {old, item:{...paper,...(!paper.manual && {work: old.i?.work ?? work.id}),...pos}};
 }
 function wallStatus(msg) { $("#exhibitionStatus").textContent=msg; }
 function wallCanvas(canvas,payload,event) {
@@ -663,6 +672,50 @@ function wallCanvas(canvas,payload,event) {
   $(`[data-design-item="${item.id}"]`)?.focus({preventScroll:true});
   wallStatus(w.name+"に配置しました。");
 }
+
+function wallOpenManualDialog(item) {
+  const form = $("#exhibitionManualForm");
+  form.reset();
+  form.dataset.item = item?.id ?? "";
+  $("#exhibitionManualTitle").textContent = item ? "目録外資料を編集" : "目録外資料を追加";
+  $("#exhibitionManualSubmit").textContent = item ? "変更を適用" : "配置先を選ぶ";
+  for (const name of Object.keys(wallManualFields)) form.elements.namedItem(name).value = item?.manual[name] ?? "";
+  form.elements.namedItem("width").value = item?.w ?? "";
+  form.elements.namedItem("height").value = item?.h ?? "";
+  $("#exhibitionManualError").textContent = "";
+  $("#exhibitionManualDialog").showModal();
+}
+
+function wallSubmitManual(form) {
+  const values = new FormData(form);
+  const manual = Object.fromEntries(Object.keys(wallManualFields).map((name) => [name, values.get(name).trim()])
+    .filter(([, value]) => value));
+  const paper = {manual,w:Number(values.get("width")),h:Number(values.get("height"))};
+  if (!wallManualPaper(paper)) throw new Error("資料名と、mm単位の幅・高さを入力してください。");
+  const {w,i} = wallLocate(form.dataset.item);
+  if (form.dataset.item) {
+    if (!i?.manual) throw new Error("編集する資料が見つかりません。");
+    const pos = wallPosition(w,{...i,...paper},i.x,i.y);
+    if (!pos) throw new Error("表具込みの寸法が壁面に収まりません。");
+    Object.assign(i,paper,pos);
+    wallPlanner.dirty = true;
+    wallRenderBoards();
+    wallStatus("目録外資料の情報を更新しました。");
+  } else {
+    if (!wallPlanner.plan.walls.some((wall) => paper.w <= wall.width && paper.h <= wall.height)) {
+      throw new Error("この寸法の資料を置ける壁面がありません。");
+    }
+    wallMeasurementReset();
+    wallPlanner.pending = {paper};
+    wallRenderSources();
+    wallRenderMountControls();
+    wallStatus("配置先の壁面を選んでください。");
+  }
+  $("#exhibitionManualDialog").close();
+  if (!i) $(`[data-design-wall="${wallPlanner.selectedWall}"]`)?.focus();
+  wallScheduleWorkingState();
+}
+
 function bindWallArtworkDrag(panel) {
   let payload;
   const type="application/x-kcua-wall";
@@ -746,6 +799,7 @@ function wallRenderBoards() {
 }
 function wallRenderSources() {
   wallEnsureLinkedWorks();
+  $("#exhibitionManualCancel").hidden = !wallPlanner.pending?.paper;
   const opts=[["candidates","検討候補"],...state.lists.map((l)=>[l.id,l.name])];
   if(listView.loaded && !opts.some(([id])=>id===wallPlanner.source))wallPlanner.source="candidates";
   $("#exhibitionSource").innerHTML=options(opts,opts.some(([id])=>id===wallPlanner.source)?wallPlanner.source:"candidates");
@@ -880,8 +934,8 @@ async function wallExportArtworkList(button) {
   const elevations = wallElevationPlacements(plan.walls, wallElevationSettings)
     .filter(({wall}) => !singleWall || wall === selected);
   const name = `${plan.name.trim() || "無題の展示案"} — ${singleWall ? elevations[0].name : "全壁面"}`;
-  const ids = new Set(elevations.flatMap(({placements}) => placements.map(({item}) => item.work)));
-  if (!ids.size) return;
+  if (!elevations.some(({placements}) => placements.length)) return;
+  const ids = wallElevationWorkIds(elevations);
 
   const status = $("#exhibitionExportStatus");
   const setStatus = (message) => {
@@ -919,6 +973,7 @@ async function wallRefreshCloud() {
     wallPlanner.remoteLayout = d.wallCoordinates === true;
     wallPlanner.remoteMounts = d.mountDimensions === true;
     wallPlanner.remoteMeasurements = d.measurementAnnotations === true;
+    wallPlanner.remoteManual = d.manualMaterials === true;
   } catch {wallPlanner.online=false;}
   finally {wallPlanner.checking=false; if(state.route==="exhibition")wallRenderSaved();}
 }
@@ -932,7 +987,10 @@ async function wallPublish(remove) {
   if (!remove && !wallPlanner.remoteMeasurements && p.walls.some((w)=>w.measurements?.length)) {
     throw new Error("公開先が寸法線の保存に対応していません。展示案は下書きまたは JSON で保存できます。");
   }
-  if(!confirm(remove?"この展示案の公開を取り消しますか？":"公開版の利用者全員に、この展示案の名前と作品配置を見せますか？"))return;
+  if (!remove && !wallPlanner.remoteManual && p.walls.some((w)=>w.items.some((i)=>i.manual))) {
+    throw new Error("公開先が目録外資料の保存に対応していません。");
+  }
+  if(!confirm(remove?"この展示案の公開を取り消しますか？":"展示案の名前、作品配置、入力した目録外資料の情報をすべての利用者に公開しますか？"))return;
   let key=wallOwnerKey(p.id);
   if(!key && !remove) {
     key=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,"0")).join("");
@@ -1024,6 +1082,11 @@ function bindExhibition() {
  bindWallMovement($("#exhibitionWalls"));
  bindWallWorkPreview(panel);
  bindWallArtworkDrag(panel);
+ $("#exhibitionManualForm").addEventListener("submit",(event)=>{
+   event.preventDefault();
+   try { wallSubmitManual(event.currentTarget); }
+   catch (error) { $("#exhibitionManualError").textContent = error.message; }
+ });
  for (const type of ["click","input","change","drop","pointerup","keydown"]) {
    panel.addEventListener(type,wallScheduleWorkingState,true);
  }
@@ -1053,7 +1116,12 @@ function bindExhibition() {
       catch{wallStatus("コピーできませんでした。アドレス欄のURLをコピーしてください。");}
       return;
     }
-    if(b?.id==="exhibitionMeasure") {
+    if(b?.id==="exhibitionManualAdd") wallOpenManualDialog();
+    else if(b?.id==="exhibitionManualEdit") wallOpenManualDialog(wallLocate(wallPlanner.selectedItem).i);
+    else if(b?.id==="exhibitionManualClose") $("#exhibitionManualDialog").close();
+    else if(b?.id==="exhibitionManualCancel") {
+      wallPlanner.pending = null; wallRenderSources(); wallStatus("目録外資料の配置を取り消しました。");
+    } else if(b?.id==="exhibitionMeasure") {
       wallPlanner.pending=null;wallRenderSources();wallRenderMountControls();wallHidePreview();
       wallMeasurementReset(!wallMeasureMode.enabled);
     } else if(b?.dataset.wallMeasureRemove) {
@@ -1128,7 +1196,7 @@ function bindExhibition() {
      }
      if(a.id==="exhibitionFile"){
        const f=a.files[0];try{
-        if(!f||f.size>150000)throw new Error("150KB以下の展示案ファイルを選んでください。");
+        if(!f||f.size>400000)throw new Error("400KB以下の展示案ファイルを選んでください。");
         const d=JSON.parse(await f.text());
         if(d.kind!=="kcua-wall-plan"||d.version!==1||!wallValidate(d.plan))throw new Error("展示案ファイルの形式を確認してください。");
         if(wallOpen({...d.plan,id:wallUuid()}))wallStatus("コピーを読み込みました。下書きとして保存できます。");

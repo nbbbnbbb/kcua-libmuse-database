@@ -41,6 +41,7 @@ STATIC = {
     "/list-export.js": ROOT / "web" / "list-export.js",
     "/exhibition.css": ROOT / "web" / "exhibition.css",
     "/exhibition.js": ROOT / "web" / "exhibition.js",
+    "/wall-elevation-export.js": ROOT / "web" / "wall-elevation-export.js",
     "/exhibition-history.js": ROOT / "web" / "exhibition-history.js",
     "/exhibition-history.json": ROOT / "web" / "exhibition-history.json",
     "/view-history.js": ROOT / "web" / "view-history.js",

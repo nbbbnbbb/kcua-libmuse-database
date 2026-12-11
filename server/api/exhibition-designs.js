@@ -5,6 +5,21 @@ const mm=(v,a,b)=>Number.isInteger(v)&&v>=a&&v<=b;
 const wallLayoutLimit = 1000000;
 const measurementLimit = 120;
 const named=(v,max)=>typeof v==="string"&&v.trim().length>0&&v.trim().length<=max&&!v.includes("\0");
+function cleanMaterial(item) {
+  if (item.manual === undefined) {
+    if (typeof item.work !== "string" || !/^\d{1,20}$/.test(item.work)) throw Error();
+    return {work:item.work};
+  }
+  const material = item.manual;
+  if (!material || item.work !== undefined || !named(material.title,120)) throw Error();
+  const manual = {title:material.title.trim()};
+  for (const [field, max] of [["artist",100],["reference",80]]) {
+    if (material[field] === undefined) continue;
+    if (!named(material[field],max)) throw Error();
+    manual[field] = material[field].trim();
+  }
+  return {manual};
+}
 function clean(p,id){
   if(!p||p.id!==id||!named(p.name,100)||!Array.isArray(p.walls)||!mm(p.walls.length,1,24))throw Error();
   const seen=new Set();let count=0,measurementCount=0;
@@ -16,7 +31,7 @@ function clean(p,id){
    if (hasPosition && (!mm(w.x, 0, wallLayoutLimit) || !mm(w.y, 0, wallLayoutLimit))) throw Error();
    const position = hasPosition ? {x: w.x, y: w.y} : {};
    const items=w.items.map((i)=>{
-     if(!i||typeof i.work!=="string"||!/^\d{1,20}$/.test(i.work)||!mm(i.w,1,w.width)||!mm(i.h,1,w.height))throw Error();
+     if(!i||!mm(i.w,1,w.width)||!mm(i.h,1,w.height))throw Error();
      let mount;
      if (i.mount !== undefined) {
        const m = i.mount;
@@ -27,7 +42,7 @@ function clean(p,id){
      const width = i.w + 2 * (mount?.side ?? 0);
      const height = i.h + (mount ? mount.top + mount.bottom : 0);
      if (!mm(i.x, 0, w.width - width) || !mm(i.y, 0, w.height - height)) throw Error();
-     return {id:safeId(i.id),work:i.work,w:i.w,h:i.h,x:i.x,y:i.y,...(mount ? {mount} : {})};
+     return {id:safeId(i.id),...cleanMaterial(i),w:i.w,h:i.h,x:i.x,y:i.y,...(mount ? {mount} : {})};
    });
    let measurements;
    if (w.measurements !== undefined) {
@@ -72,7 +87,7 @@ export default {async fetch(request){
     hash=createHash("sha256").update(key).digest("hex");
     if(m==="PUT"){
       if(request.headers.get("Content-Type")?.split(";",1)[0]?.trim().toLowerCase()!=="application/json")return reply({error:"JSONを送信してください。"},415);
-      try{const raw=await request.text();if(raw.length>100000)return reply({error:"展示案が大きすぎます。"},413);plan=clean(JSON.parse(raw),id);}
+      try{const raw=await request.text();if(new TextEncoder().encode(raw).length>400000)return reply({error:"展示案が大きすぎます。"},413);plan=clean(JSON.parse(raw),id);}
       catch{return reply({error:"展示案の寸法・位置・形式を確認してください。"},400);}
     }
   }
@@ -84,7 +99,7 @@ export default {async fetch(request){
       return rows.length?reply({design:rows[0].document}):reply({error:"この展示案は公開されていません。"},404);
      }
      const rows=await sql`SELECT document FROM public_exhibition_designs ORDER BY updated_at DESC LIMIT 50`;
-     return reply({designs:rows.map((r)=>r.document), wallCoordinates:true, mountDimensions:true, measurementAnnotations:true});
+     return reply({designs:rows.map((r)=>r.document), wallCoordinates:true, mountDimensions:true, measurementAnnotations:true, manualMaterials:true});
     }
     const rows=m==="DELETE"?await sql`DELETE FROM public_exhibition_designs WHERE id=${id} AND edit_key_hash=${hash} RETURNING id`:
      await sql`INSERT INTO public_exhibition_designs (id,document,edit_key_hash) VALUES (${id},${JSON.stringify(plan)}::jsonb,${hash})

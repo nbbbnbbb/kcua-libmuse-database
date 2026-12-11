@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const {test} = require('node:test');
+const {createHash} = require('node:crypto');
 const id = '01000000-0000-4000-8000-000000000001';
 const publicPlan = {id, name:'公開案テスト', walls:[]};
 const base = 'https://example.test/catalog/';
@@ -70,4 +71,53 @@ test('API lists only public rows, supports ID lookup and returns 404 for absence
   assert.equal((await get(api+'?id=01000000-0000-4000-8000-000000000002')).status,404);
   assert.deepEqual((await (await get(api)).json()).designs,[publicPlan]);
   assert.match(queries[2].parts,/LIMIT 50/);
+});
+
+test('manual material keeps its own identity through plan validation, publication and export',async()=>{
+  const catalogue = {id:'01000000-0000-4000-8000-000000000003',work:'137620165000',w:336,h:310,x:100,y:100};
+  const manual = {id:'01000000-0000-4000-8000-000000000004',
+    manual:{title:'霊芝図',artist:'幸野楳嶺',reference:'13762-16'},w:330,h:310,x:500,y:100};
+  const plan = {...publicPlan,walls:[{id:'01000000-0000-4000-8000-000000000002',
+    name:'ケース2',width:1760,height:740,items:[catalogue,manual]}]};
+  const appContext = vm.createContext({wallFormatSize:({w,h})=>`${w} × ${h} mm`});
+  vm.runInContext(app.slice(0,app.indexOf('const wallMeasureMode'))+'\nglobalThis.validate=wallValidate;',appContext);
+  assert.equal(appContext.validate(plan),true);
+
+  let stored;
+  const neon=()=>async (parts,...params)=>{
+    if (parts.join('').includes('INSERT')) { stored=JSON.parse(params[1]); return [{id}]; }
+    return [{document:stored}];
+  };
+  const src=fs.readFileSync('server/api/exhibition-designs.js','utf8')
+    .replace(/^import .*;\r?\n/gm,'').replace('export default','globalThis.handler=');
+  const server=vm.createContext({neon,createHash,TextEncoder,Response,URL,process:{env:{}}});
+  vm.runInContext(src,server);
+  const api='https://example.test/api/exhibition-designs';
+  const put=body=>server.handler.fetch(new Request(api+'?id='+id,{method:'PUT',body:JSON.stringify(body),
+    headers:{Authorization:'Bearer '+'a'.repeat(64),Origin:'https://nbbbnbbb.github.io','Content-Type':'application/json'}}));
+  assert.equal((await put(plan)).status,200);
+  const published=await (await server.handler.fetch(new Request(api+'?id='+id))).json();
+  assert.deepEqual(published.design,plan);
+  assert.equal((await (await server.handler.fetch(new Request(api))).json()).manualMaterials,true);
+
+  const invalid=structuredClone(plan);
+  invalid.walls[0].items[1].work=catalogue.work;
+  assert.equal(appContext.validate(invalid),false);
+  assert.equal((await put(invalid)).status,400);
+  invalid.walls[0].items[1]={...manual,manual:{title:' '}};
+  assert.equal(appContext.validate(invalid),false);
+  assert.equal((await put(invalid)).status,400);
+  assert.deepEqual(stored,plan);
+
+  const exportSource=fs.readFileSync('web/wall-elevation-export.js','utf8');
+  vm.runInContext(exportSource.slice(exportSource.indexOf('function wallManualWork'),exportSource.indexOf('async function wallElevationImage'))+
+    '\nglobalThis.exportRows=wallElevationListRows;globalThis.workIds=wallElevationWorkIds;',appContext);
+  const elevations=[{name:'ケース2',placements:[{item:catalogue},{item:manual,placementNumber:2}]}];
+  const rows=appContext.exportRows(elevations,new Map([[catalogue.work,{id:catalogue.work,title:'椿図'}]]));
+  assert.deepEqual([...appContext.workIds(elevations)],[catalogue.work]);
+  assert.equal(rows[0].title,'椿図');
+  assert.equal(rows[1].title,'霊芝図');
+  assert.equal(rows[1].id,'13762-16');
+  assert.equal(rows[1].size_label,'330 × 310 mm');
+  assert.equal(rows[1].placementNumber,2);
 });
