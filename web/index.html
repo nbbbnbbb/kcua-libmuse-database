@@ -205,8 +205,8 @@
               </select>
               <button type="button" data-exhibition-elevation="pdf" aria-label="壁面図をPDFで保存">PDF</button>
               <button type="button" data-exhibition-elevation="jpg" aria-label="壁面図をJPEGで保存">JPEG</button>
+              <button type="button" id="exhibitionElevationSettingsOpen" class="quiet" aria-haspopup="dialog">壁面図の書き出し設定</button>
             </div>
-            <p class="hint">全壁面のPDFは壁ごとに1ページ。JPEGは複数の壁をZIPにまとめます。施工時は図中の寸法値を参照してください。</p>
             <p id="exhibitionExportStatus" class="hint" role="status" hidden></p>
             <div id="exhibitionWalls" class="exhibition-walls" aria-label="壁面一覧">
               <div id="exhibitionWallLayout" class="wall-layout"></div>
@@ -266,6 +266,49 @@
     <div id="tagOptions" class="tag-list tag-options" aria-label="絞り込みに使えるタグ"></div>
   </template>
   <div id="toast" class="toast" role="status" hidden></div>
+  <dialog id="exhibitionElevationSettings" class="elevation-settings-dialog" aria-labelledby="exhibitionElevationSettingsTitle">
+    <form method="dialog">
+      <div class="dialog-top">
+        <h2 id="exhibitionElevationSettingsTitle">壁面図の書き出し設定</h2>
+        <button type="submit" value="cancel" class="quiet">キャンセル</button>
+      </div>
+      <div class="elevation-settings-content">
+        <fieldset>
+          <legend>図面の表示</legend>
+          <label class="checkbox"><input type="checkbox" name="dimensions" checked autofocus>寸法線を表示</label>
+          <label class="checkbox"><input type="checkbox" name="images" checked>作品画像を表示</label>
+          <label class="checkbox"><input type="checkbox" name="outlineOnly" aria-describedby="elevationOutlineHint">外形のみ表示</label>
+          <p class="hint" id="elevationOutlineHint">作品の画像と塗りを省き、表具込みの外枠を描きます。</p>
+          <div class="elevation-settings-row">
+            <label class="checkbox"><input type="checkbox" name="customOutline">作品の外形色を統一</label>
+            <label class="elevation-color"><span class="sr-only">外形色</span><input type="color" name="outlineColor" value="#333333" disabled></label>
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>番号と作品リスト</legend>
+          <label class="checkbox"><input type="checkbox" name="numbering" aria-describedby="elevationNumberingHint">作品に番号を付ける</label>
+          <label class="elevation-settings-row">番号の振り方
+            <select name="numberScope" disabled>
+              <option value="wall">壁ごとに1から</option>
+              <option value="all">全壁面で通し番号</option>
+            </select>
+          </label>
+          <p class="hint" id="elevationNumberingHint">壁面図と作品リストに同じ番号を表示します。全壁面の通し番号は、壁を1面だけ書き出しても共通です。</p>
+          <label class="checkbox"><input type="checkbox" name="includeList" aria-describedby="elevationListHint">作品リストも同時に書き出す</label>
+          <p class="hint" id="elevationListHint">PDFは末尾に、JPEGは同じZIPに作品リストをまとめます。画像の表示設定は同時出力する作品リストにも適用します。</p>
+        </fieldset>
+        <fieldset>
+          <legend>全壁面の書き出し</legend>
+          <label class="checkbox"><input type="checkbox" name="commonScale" checked>壁面図の縮尺を揃える</label>
+          <p class="hint">PDFは壁ごとに1ページ、複数のJPEGはZIPにまとめます。</p>
+        </fieldset>
+      </div>
+      <div class="toolbar elevation-settings-actions">
+        <button type="button" class="quiet" id="exhibitionElevationReset">初期値に戻す</button>
+        <button type="submit" value="save" class="primary">設定を保存</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="gallerySettingsDialog" class="gallery-settings-dialog" aria-labelledby="gallerySettingsTitle">
     <form id="galleryDisplayForm">
       <input type="hidden" name="showActions">

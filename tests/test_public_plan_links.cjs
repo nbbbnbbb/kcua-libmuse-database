@@ -57,7 +57,7 @@ test('API lists only public rows, supports ID lookup and returns 404 for absence
     queries.push({parts:parts.join('?'),params});
     return params.length&&params[0]!==id?[]:[{document:publicPlan}];
   };
-  const src=fs.readFileSync('server/api/exhibition-designs.js','utf8').replace(/^import .*;\n/gm,'').replace('export default','globalThis.handler=');
+  const src=fs.readFileSync('server/api/exhibition-designs.js','utf8').replace(/^import .*;\r?\n/gm,'').replace('export default','globalThis.handler=');
   const ctx=vm.createContext({neon,Response,URL,process:{env:{}}});
   vm.runInContext(src,ctx);
   const api='https://example.test/api/exhibition-designs';
