@@ -7,10 +7,10 @@
   <meta name="referrer" content="no-referrer">
   <title>絵を見る｜画の時代、絵の呼吸</title>
   <link rel="icon" type="image/png" sizes="32x32" href="./favicon.png">
-  <link rel="stylesheet" href="./visit.css?v=timeline-1">
+  <link rel="stylesheet" href="./visit.css?v=exhibition-1">
   <script src="./visit-config.js?v=gallery-2" defer></script>
   <script src="./visit-shared.js?v=timeline-1" defer></script>
-  <script src="./visit.js?v=timeline-1" defer></script>
+  <script src="./visit.js?v=exhibition-1" defer></script>
 </head>
 <body>
   <header class="mast shell">
@@ -22,10 +22,21 @@
       <div><p class="kicker">COLLECTION GALLERY</p><h1 id="page-title">絵を見る</h1></div>
       <p class="intro">気になる一枚を選ぶと、<br>大きな画像と作品情報が開きます。</p>
     </section>
-    <nav class="visit-views" aria-label="収蔵品の見方">
+    <nav class="visit-views" aria-label="作品の見方">
       <a href="./visit.html" aria-current="page">絵を見る</a>
       <a href="./visit-timeline.html">年表で見る</a>
     </nav>
+    <section class="exhibit-feature" aria-labelledby="exhibit-title">
+      <div class="exhibit-copy">
+        <p class="exhibit-period">第1期 <span><time datetime="2026-12-12">2026年12月12日</time>–<time datetime="2026-12-26">26日</time></span></p>
+        <h2 id="exhibit-title">画の時代、絵の呼吸</h2>
+        <a class="exhibit-link" href="./visit-exhibition.html">第1期の出品作品を見る <span aria-hidden="true">→</span></a>
+      </div>
+      <figure class="exhibit-cover" id="exhibit-cover" hidden>
+        <img alt="" decoding="async">
+        <figcaption>竹内栖鳳《牛》</figcaption>
+      </figure>
+    </section>
     <nav class="gallery-controls" aria-label="ギャラリーの表示">
       <div class="chips" id="motifs" aria-label="モチーフで探す">
         <button type="button" data-tag="" aria-pressed="true">すべて</button>
@@ -52,7 +63,7 @@
   </main>
   <footer class="shell footer">
     <p>画像・作品情報：<a href="https://libmuse.kcua.ac.jp/muse/">京都市立芸術大学芸術資料館</a></p>
-    <p>公開収蔵品からご覧いただけます。会場の出品一覧ではありません。</p>
+    <a href="./visit-exhibition.html">第1期の出品作品</a>
   </footer>
   <dialog id="detail" aria-labelledby="work-title">
     <div class="detail-bar"><span>COLLECTION GALLERY</span><button type="button" id="close" class="close" autofocus>閉じる <span aria-hidden="true">×</span></button></div>

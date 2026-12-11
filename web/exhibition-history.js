@@ -6,7 +6,17 @@ let historyLimit = 12;
 let historyOptionsReady = false;
 
 function loadExhibitionHistory() {
-  if (!historyRequest) historyRequest = fetchJSON("./exhibition-history.json").then((data) => {
+  if (!historyRequest) historyRequest = Promise.all([
+    fetchJSON("./exhibition-history.json"),
+    fetchJSON("./exhibition-2026-keichouen-phase-1.json"),
+  ]).then(([data, checklist]) => {
+    const works = Array.from(new Map(checklist.works.map((work) => [work.id, work])).values());
+    const event = {
+      date: checklist.date, fy: 2026, title: checklist.title + " " + checklist.phase,
+      dates: checklist.date.replaceAll("-", "/") + " ～ " + checklist.end.replaceAll("-", "/"),
+      visitPage: "./visit-exhibition.html", works,
+    };
+    data.exhibitions = [event, ...data.exhibitions].sort((a, b) => b.date.localeCompare(a.date));
     const index = new Map();
     const today = new Intl.DateTimeFormat("sv-SE", {year:"numeric",month:"2-digit",day:"2-digit",timeZone:"Asia/Tokyo"}).format(new Date());
     for (const event of data.exhibitions) for (const work of event.works) {
@@ -34,7 +44,7 @@ function historyNode(tag, value, cls) {
 
 function historySource(event, label) {
   const a = historyNode("a", label);
-  a.href = "https://libmuse.kcua.ac.jp" + (event.checklist || event.path);
+  a.href = event.visitPage || "https://libmuse.kcua.ac.jp" + (event.checklist || event.path);
   a.target = "_blank";
   a.rel = "noopener noreferrer";
   return a;
@@ -67,9 +77,9 @@ function displayHistoryRows() {
   const q = normalized($("#historySearch").value);
   const events = historyData.exhibitions.filter((event) =>
     (!year || String(event.fy) === year) &&
-    (!q || normalized([event.title, event.fy, ...event.works.map((w) => [w.title,w.artist,w.id].join(" "))].join(" ")).includes(q))
+    (!q || normalized([event.title, event.fy, ...event.works.map((w) => [w.title,w.artist,w.id,w.wall].join(" "))].join(" ")).includes(q))
   );
-  $("#historyResult").textContent = events.length ? events.length + "展" : "該当する展覧会はありません。";
+  $("#historyResult").textContent = events.length ? events.length + "件の展示記録" : "該当する展覧会はありません。";
   const list = $("#historyRows");
   list.replaceChildren();
   for (const event of events.slice(0,historyLimit)) {
@@ -78,7 +88,8 @@ function displayHistoryRows() {
     const y = historyNode("span", event.fy + "年度", "history-year");
     const title = historyNode("h3", event.title);
     const date = historyNode("p", event.dates, "hint");
-    info.append(y, title, date, historySource(event, event.partial ? "資料館の主な展示作品 ↗" : "資料館の出品表 ↗"));
+    const source = event.visitPage ? "第1期の出品一覧 ↗" : event.partial ? "資料館の主な展示作品 ↗" : "資料館の出品表 ↗";
+    info.append(y, title, date, historySource(event, source));
     const rail = historyNode("ul", "", "history-rail");
     rail.tabIndex = 0;
     rail.setAttribute("aria-label", event.title + "の出品作品");
@@ -103,7 +114,7 @@ function displayHistoryRows() {
       } else {
         art.append(historyNode("span", catalogWork ? "画像なし" : "目録と未照合"));
       }
-      card.append(art, historyNode("strong", entry.title), historyNode("span", [entry.artist,entry.year].filter(Boolean).join("　"),"history-meta"));
+      card.append(art, historyNode("strong", entry.title), historyNode("span", [entry.artist,entry.year,entry.wall].filter(Boolean).join("　"),"history-meta"));
       li.append(card);
       rail.append(li);
     }
@@ -124,7 +135,7 @@ function renderExhibitionHistory() {
         $("#historyYear").append(option);
       }
     }
-    $("#historyCoverage").textContent = data.exhibitions.length + "展を収録。出品表または「主な展示作品」の公開分が対象です。画像は既存の目録から表示します。";
+    $("#historyCoverage").textContent = data.exhibitions.length + "件の展示記録を収録。公開出品表と主な展示作品を掲載しています。画像は既存の目録から表示します。";
     displayHistoryRows();
     if (data.exhibitions.some(e => e.works.some(w => w.quarantine))) Promise.resolve(loadQuarantine()).then(() => {
       if (state.route === "history") displayHistoryRows();
