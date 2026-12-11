@@ -1,10 +1,5 @@
 "use strict";
 
-const timelineTracks = {
-  university: "大学・資料館",
-  art: "美術・展覧会",
-  society: "京都・社会",
-};
 const timelineSteps = [[1, "1年"], [5, "5年"], [10, "10年"], [50, "50年"]];
 const timelinePriorities = [
   ["image", "画像ありを優先"], ["measured", "寸法がわかる資料を優先"],
@@ -12,27 +7,16 @@ const timelinePriorities = [
 ];
 const defaultTimelinePeriod = {shown: 8, rangesOpen: true};
 const timeline = {
-  step: 5, group: "すべて", imagesOnly: false, showRanges: true, tracks: Object.keys(timelineTracks),
+  step: 5, group: "すべて", imagesOnly: false, showRanges: true, tracks: Object.keys(chronologyTracks),
   anchor: 1910, opened: new Map(), collapsed: new Set(), priority: "image",
   undatedShown: 16, undatedOpen: false, scrollLeft: null,
   selectedTags: new Map(), tagOptions: new Map(),
 };
 const timelinePage = defaultTimelinePeriod.shown;
 const chronologyById = new Map(chronologyEvents.map((event) => [event.id, event]));
-const eraFormatter = new Intl.DateTimeFormat("ja-JP-u-ca-japanese", {era: "long", year: "numeric", timeZone: "UTC"});
-const eraLabels = new Map();
 let timelineIndex;
 let timelineBounds;
 let timelineObserver;
-
-function eraLabel(year) {
-  if (!eraLabels.has(year)) {
-    const first = eraFormatter.format(new Date(Date.UTC(year, 0, 1)));
-    const last = eraFormatter.format(new Date(Date.UTC(year, 11, 31)));
-    eraLabels.set(year, first === last ? first : `${first}・${last}`);
-  }
-  return eraLabels.get(year);
-}
 
 function timelineYearRange() {
   if (timelineBounds) return timelineBounds;
@@ -55,7 +39,7 @@ function restoreTimeline() {
   try {
     const saved = JSON.parse(localStorage.getItem("kcua-timeline") || "null");
     if (!saved) return;
-    if (Array.isArray(saved.tracks)) timeline.tracks = Object.keys(timelineTracks).filter((name) => saved.tracks.includes(name));
+    if (Array.isArray(saved.tracks)) timeline.tracks = Object.keys(chronologyTracks).filter((name) => saved.tracks.includes(name));
     if (typeof saved.showRanges === "boolean") timeline.showRanges = saved.showRanges;
     if (timelinePriorities.some(([priority]) => priority === saved.priority)) timeline.priority = saved.priority;
     if (timelineSteps.some(([step]) => step === saved.step)) setTimelineStep(saved.step);
@@ -231,7 +215,7 @@ function drawTimelineAxis() {
     const to = Math.min(max, from + timeline.step - 1);
     columns.push(chronologyColumn(from, to, tagged.get(from) || []));
   }
-  const rowLabels = timeline.tracks.map((track) => `<div class="chrono-track chrono-track-${track}">${timelineTracks[track]}</div>`).join("");
+  const rowLabels = timeline.tracks.map((track) => `<div class="chrono-track chrono-track-${track}">${chronologyTracks[track]}</div>`).join("");
   const rows = ["var(--chrono-axis-height)", ...timeline.tracks.map(() => "var(--chrono-track-height)"), "1fr"].join(" ");
   scroll.innerHTML = `<div class="chrono-grid" style="--chrono-rows:${rows}">
     <div class="chrono-axis-labels"><div class="chrono-axis-caption">西暦<br>元号</div>${rowLabels}<div class="chrono-axis-docs">収蔵資料</div></div>
@@ -294,7 +278,7 @@ function renderTimeline(preserveScroll = true) {
   <div class="chrono-tools">
     <fieldset class="chrono-layer-controls">
       <legend>出来事の表示</legend>
-      ${Object.entries(timelineTracks).map(([key, label]) => `<label class="checkbox"><input type="checkbox" name="chronologyTrack" value="${key}" ${timeline.tracks.includes(key) ? "checked" : ""}>${label}</label>`).join("")}
+      ${Object.entries(chronologyTracks).map(([key, label]) => `<label class="checkbox"><input type="checkbox" name="chronologyTrack" value="${key}" ${timeline.tracks.includes(key) ? "checked" : ""}>${label}</label>`).join("")}
     </fieldset>
     <label class="checkbox"><input type="checkbox" id="chronoRanges" ${timeline.showRanges ? "checked" : ""}>年代幅のある資料も表示</label>
     <div class="chrono-scroll-buttons">
