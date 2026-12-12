@@ -316,6 +316,7 @@ async function initializeTimeline() {
   try {
     const preview = new URLSearchParams(location.search).get("preview") === "1";
     const [works, settings] = await Promise.all([loadVisitWorks(), loadVisitSettings({preview})]);
+    applyVisitTypography(settings);
     publishedEventSettings = settings.timelineEvents;
     publishedStep = settings.timelineStep;
     filters.setTags(works);

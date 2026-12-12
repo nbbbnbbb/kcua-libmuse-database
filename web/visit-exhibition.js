@@ -83,6 +83,7 @@ async function loadExhibit() {
       loadVisitSettings({preview}),
     ]);
     exhibitSettings = settings;
+    applyVisitTypography(settings);
     exhibitionWalls = [...new Set(entries.map(entry => entry.wall))];
     exhibitionWorks = exhibitionWorksFrom(entries, catalogResult.works);
     exhibitFilters.setTags(exhibitionWorks);
