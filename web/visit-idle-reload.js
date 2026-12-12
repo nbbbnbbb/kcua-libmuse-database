@@ -3,12 +3,32 @@
 (() => {
   if (new URLSearchParams(location.search).get("preview") === "1") return;
 
-  const idleTime = 15 * 60 * 1000;
+  const firstIdleTime = 5 * 60 * 1000;
+  const repeatIdleTime = 15 * 60 * 1000;
   const retryDelay = 60 * 1000;
+  const reloadKey = "kcua-visit-auto-reload";
+  const pagePath = location.pathname + location.search;
+  let idleTime = takeAutoReloadMarker() ? repeatIdleTime : firstIdleTime;
   let lastActivity = performance.now();
+
+  function takeAutoReloadMarker() {
+    try {
+      const previousPage = sessionStorage.getItem(reloadKey);
+      sessionStorage.removeItem(reloadKey);
+      return previousPage === pagePath && performance.getEntriesByType("navigation")[0]?.type === "reload";
+    } catch {
+      return false;
+    }
+  }
 
   function recordActivity() {
     lastActivity = performance.now();
+    if (idleTime === firstIdleTime) return;
+    idleTime = firstIdleTime;
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      timer = setTimeout(checkIdle, idleTime);
+    }
   }
 
   function idleTimeRemaining() {
@@ -16,9 +36,10 @@
   }
 
   async function checkIdle() {
+    timer = undefined;
     const remaining = idleTimeRemaining();
     if (remaining > 0) {
-      setTimeout(checkIdle, remaining);
+      timer = setTimeout(checkIdle, remaining);
       return;
     }
 
@@ -30,6 +51,11 @@
           signal: typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(6000) : undefined,
         });
         if (response.ok && !document.hidden && idleTimeRemaining() <= 0) {
+          try {
+            sessionStorage.setItem(reloadKey, pagePath);
+          } catch {
+            // The first idle reload still works when tab storage is unavailable.
+          }
           location.reload();
           return;
         }
@@ -38,13 +64,14 @@
       }
     }
 
-    setTimeout(checkIdle, retryDelay);
+    timer = setTimeout(checkIdle, retryDelay);
   }
 
-  for (const type of ["pointerdown", "pointermove", "pointerup", "wheel", "scroll", "keydown", "click", "input"]) {
+  // Listen for input so scroll restoration after a reload does not restart the idle period.
+  for (const type of ["pointerdown", "pointermove", "pointerup", "wheel", "touchmove", "keydown", "click", "input"]) {
     window.addEventListener(type, recordActivity, {capture: true, passive: true});
   }
-  document.addEventListener("visibilitychange", recordActivity);
-  window.addEventListener("pageshow", recordActivity);
-  setTimeout(checkIdle, idleTime);
+  document.addEventListener("visibilitychange", () => { lastActivity = performance.now(); });
+  window.addEventListener("pageshow", (event) => { if (event.persisted) recordActivity(); });
+  let timer = setTimeout(checkIdle, idleTime);
 })();
