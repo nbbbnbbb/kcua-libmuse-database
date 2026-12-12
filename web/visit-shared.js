@@ -167,7 +167,13 @@ function tile(work,{clone=false,trim=true,showDate=false,showArtist=false,markEx
   return button;
 }
 function details(work,relatedLink,trim=true){
-  const host=$("#detail-body"), title=el("h2",work.title), media=el("div","","detail-media"), info=el("dl");
+  const dialog=$("#detail"), host=$("#detail-body"), title=el("h2",work.title), info=el("dl");
+  const media=el(work.image?"button":"div","","detail-media");
+  if(work.image){
+    media.type="button";
+    media.setAttribute("aria-label","画像を閉じる");
+    media.addEventListener("click",()=>dialog.close());
+  }
   title.id="work-title";imageInto(media,work,true,trim);
   const fields=[["作家",work.artist],["制作年",work.date],["寸法",work.size],["資料番号",work.id],["資料の種類",work.kinds.join("・")]];
   if(work.tags?.size)fields.push(["目録タグ",[...work.tags.values()].join("、")]);
@@ -180,7 +186,7 @@ function details(work,relatedLink,trim=true){
   for(const [key,value] of fields)if(value)info.append(el("dt",key),el("dd",value));
   host.replaceChildren(title,media,info);
   if(relatedLink)host.append(relatedLink);
-  $("#detail").showModal();
+  dialog.showModal();
 }
 
 async function loadVisitWorks(checklist=loadVisitChecklist()) {
@@ -192,6 +198,18 @@ async function loadVisitWorks(checklist=loadVisitChecklist()) {
 }
 
 function wireVisitDialog() {
-  $("#close").addEventListener("click",()=>$("#detail").close());
-  $("#detail").addEventListener("close",()=>$("#detail-body").replaceChildren());
+  const dialog=$("#detail");
+  $("#close").addEventListener("click",()=>dialog.close());
+  dialog.addEventListener("close",()=>$("#detail-body").replaceChildren());
+  function onBackdrop({target,clientX,clientY}){
+    if(target!==dialog)return false;
+    const {top,right,bottom,left}=dialog.getBoundingClientRect();
+    return clientX<left||clientX>=right||clientY<top||clientY>=bottom;
+  }
+  let pressedBackdrop=false;
+  dialog.addEventListener("pointerdown",event=>{pressedBackdrop=onBackdrop(event);});
+  dialog.addEventListener("click",event=>{
+    if(pressedBackdrop&&onBackdrop(event))dialog.close();
+    pressedBackdrop=false;
+  });
 }

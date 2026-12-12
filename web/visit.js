@@ -11,8 +11,13 @@ const featuredIds=new Map([
 const reducedMotion=matchMedia("(prefers-reduced-motion: reduce)");
 let settings=visitDefaultSettings, playing=false, userMotion=false, layoutWidth=0, layoutFrame=0;
 let works=[], filtered=[], displayCount=pageSize, loaded=false, loadInFlight=false;
+const more=$("#more");
+const moreObserver=typeof IntersectionObserver==="function" ? new IntersectionObserver(entries=>{
+  if(entries.some(entry=>entry.isIntersecting))loadMore();
+}) : null;
 const filters=wireVisitFilters({onChange(){
   filters.save(new URLSearchParams());
+  window.scrollTo(0,0);
   render();
 }});
 function motionState(){
@@ -23,16 +28,21 @@ function motionState(){
   button.textContent=active?"流れを止める":"流れを再生";
   button.setAttribute("aria-pressed",String(active));
 }
-function rebuildGallery(){
+function rebuildGallery(extend=false){
   const result=$("#results"), width=Math.floor(result.clientWidth);
   if(!width||!loaded)return;
-  const active=document.activeElement?.dataset.work;
+  const active=document.activeElement;
+  // The last row can change shape when more works are available to fill it.
+  const append=extend&&width===layoutWidth;
+  const startRow=append?Math.max(0,result.childElementCount-1):0;
   layoutWidth=width;
   result.style.setProperty("--gap",settings.gap+"px");
   result.style.setProperty("--zoom",settings.zoom/100);
   result.classList.toggle("allow-zoom",settings.hover);
   const buffer=document.createDocumentFragment();
-  for(const [i,{row,height}] of galleryRows(filtered.slice(0,displayCount),width,settings).entries()){
+  const rows=galleryRows(filtered.slice(0,displayCount),width,settings);
+  for(let i=startRow;i<rows.length;i++){
+    const {row,height}=rows[i];
     const lane=el("div","","gallery-row"), track=el("div","","gallery-track");
     const tileSizes=row.map(work=>Math.min(width,artworkRatio(work)*height));
     const dist=tileSizes.reduce((n,size)=>n+size+settings.gap,0);
@@ -61,8 +71,13 @@ function rebuildGallery(){
     }
     lane.append(track);buffer.append(lane);
   }
-  result.replaceChildren(buffer);
-  if(active)Array.from(result.querySelectorAll(".gallery-set:not(.gallery-copy) button")).find(b=>b.dataset.work===active)?.focus({preventScroll:true});
+  if(append){
+    result.lastElementChild?.remove();
+    result.append(buffer);
+  }else result.replaceChildren(buffer);
+  if(active?.dataset.work&&!active.isConnected){
+    result.querySelector(`.gallery-set:not(.gallery-copy) [data-work="${active.dataset.work}"]`)?.focus({preventScroll:true});
+  }
 }
 function openGalleryWork(work){
   const params=new URLSearchParams({year:work.firstYear??"undated",work:work.id});
@@ -88,13 +103,24 @@ function render(reset=true){
     displayCount=pageSize;
   }
   const count=Math.min(displayCount,filtered.length);
-  rebuildGallery();
+  rebuildGallery(!reset);
   $("#status").textContent=filtered.length?
     nf.format(filtered.length)+"件の収蔵品のうち "+nf.format(count)+"件を表示":
     "条件に合う資料がありません。検索条件を変えてみてください。";
-  const more=$("#more"), wasFocused=document.activeElement===more;
   more.hidden=count>=filtered.length;
-  if(!reset&&more.hidden&&wasFocused)$("#results .gallery-set:not(.gallery-copy) button:last-child")?.focus();
+  moreObserver?.unobserve(more);
+  moreObserver?.takeRecords();
+  if(!more.hidden)moreObserver?.observe(more);
+}
+
+function loadMore(){
+  if(more.hidden)return;
+  const next=filtered[displayCount];
+  if(!next)return;
+  const wasFocused=document.activeElement===more;
+  displayCount+=pageSize;
+  render(false);
+  if(wasFocused)$(`#results .gallery-set:not(.gallery-copy) [data-work="${next.id}"]`)?.focus({preventScroll:true});
 }
 
 async function initialize(){
@@ -114,7 +140,7 @@ async function initialize(){
     $("#retry").hidden=false;
   }finally{loadInFlight=false;}
 }
-$("#more").addEventListener("click",()=>{displayCount+=pageSize;render(false);});
+more.addEventListener("click",loadMore);
 $("#retry").addEventListener("click",initialize);
 wireVisitDialog();
 $("#detail").addEventListener("close",()=>{
@@ -134,7 +160,7 @@ $("#motion").addEventListener("click",()=>{userMotion=true;playing=!playing;moti
 reducedMotion.addEventListener?.("change",()=>{if(!userMotion){playing=settings.motion&&!reducedMotion.matches;motionState();}});
 new ResizeObserver(()=>{
   if(!loaded||Math.floor($("#results").clientWidth)===layoutWidth)return;
-  cancelAnimationFrame(layoutFrame);layoutFrame=requestAnimationFrame(rebuildGallery);
+  cancelAnimationFrame(layoutFrame);layoutFrame=requestAnimationFrame(()=>rebuildGallery());
 }).observe($("#results"));
 loadVisitSettings({preview:new URLSearchParams(location.search).get("preview")==="1"}).then(value=>{
   applyVisitTypography(value);
