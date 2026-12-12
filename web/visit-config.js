@@ -4,7 +4,14 @@ const visitDefaultSettings = Object.freeze({
   motion:true, speed:18, variation:35, direction:"mixed", hover:true, zoom:112, gap:5, density:100, trim:true,
   timelineStep:5,
   timelineEvents:defaultChronologySettings,
+  headerTextScale:115, timelineTitleScale:120, timelineInfoScale:120, timelineYearScale:90,
 });
+const visitTypography = {
+  headerTextScale: "--visit-header-text-scale",
+  timelineTitleScale: "--visit-timeline-title-scale",
+  timelineInfoScale: "--visit-timeline-info-scale",
+  timelineYearScale: "--visit-timeline-year-scale",
+};
 const visitTimelineSteps = [1, 5, 10, 50];
 const visitSettingsPreviewKey = "kcua-visit-preview-v1";
 const visitSettingsEndpoint = "https://kcua-libmuse-catalog.vercel.app/api/visit-settings";
@@ -18,7 +25,19 @@ function normalizeVisitSettings(value) {
       !["mixed","alternating","left","right"].includes(direction) || !visitTimelineSteps.includes(timelineStep)) return null;
   const timelineEvents=value.timelineEvents===undefined ? defaultChronologySettings : normalizeChronologySettings(value.timelineEvents);
   if (!timelineEvents) return null;
-  return {motion,speed,variation,direction,hover,zoom,gap,density,trim,timelineStep,timelineEvents};
+  const textSizes = {};
+  for (const key of Object.keys(visitTypography)) {
+    const scale = value[key] === undefined ? visitDefaultSettings[key] : value[key];
+    if (!Number.isInteger(scale) || scale < 75 || scale > 150) return null;
+    textSizes[key] = scale;
+  }
+  return {motion,speed,variation,direction,hover,zoom,gap,density,trim,timelineStep,timelineEvents,...textSizes};
+}
+
+function applyVisitTypography(settings) {
+  for (const [key, property] of Object.entries(visitTypography)) {
+    document.documentElement.style.setProperty(property, String(settings[key] / 100));
+  }
 }
 
 async function visitSettingsFetch(url, init = {}, ms = 3500) {
@@ -38,7 +57,7 @@ async function visitSettingsFetch(url, init = {}, ms = 3500) {
 
 async function bundledVisitSettings() {
   try {
-    const data=await visitSettingsFetch("./visit-config.json?v=2", {}, 2200);
+    const data=await visitSettingsFetch("./visit-config.json?v=3", {}, 2200);
     if (data.version===1) return normalizeVisitSettings(data.settings) || {...visitDefaultSettings};
   } catch { /* Offline/default path still works. */ }
   return {...visitDefaultSettings};

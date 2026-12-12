@@ -137,6 +137,7 @@ new ResizeObserver(()=>{
   cancelAnimationFrame(layoutFrame);layoutFrame=requestAnimationFrame(rebuildGallery);
 }).observe($("#results"));
 loadVisitSettings({preview:new URLSearchParams(location.search).get("preview")==="1"}).then(value=>{
+  applyVisitTypography(value);
   settings=value;if(!userMotion)playing=settings.motion&&!reducedMotion.matches;motionState();
   initialize();
 });

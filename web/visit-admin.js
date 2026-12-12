@@ -7,7 +7,10 @@ const settingNames = Object.keys(galleryVisitDefaults);
 const timelineFields = adminVisit("visit-timeline-fields");
 timelineFields.innerHTML = chronologyFields();
 fillChronologyFields(timelineFields, defaultVisitTimeline);
-const settingsUnits = {speed:" px/秒", variation:"%", density:"%", gap:" px", zoom:"%"};
+const settingsUnits = {
+  speed:" px/秒", variation:"%", density:"%", gap:" px", zoom:"%",
+  ...Object.fromEntries(Object.keys(visitTypography).map(key=>[key,"%"])),
+};
 const field = (key) => visitForm.elements.namedItem(key);
 const setVisitStatus = (text) => {adminVisit("visit-admin-status").textContent=text;};
 let expectedVisitRevision=0;
@@ -62,7 +65,8 @@ async function initializeAdminVisit() {
   const [bundled,live]=await Promise.all([bundledVisitSettings(),liveVisitSettings()]);
   if(!visitFormTouched)fillVisitForm(normalizeVisitSettings(live?.settings)||bundled);
   expectedVisitRevision=live?.revision??0;
-  visitCanPublish=live?.adminAvailable===true && live.timelineEventsAvailable===true && live.timelineStepAvailable===true;
+  visitCanPublish=live?.adminAvailable===true && live.timelineEventsAvailable===true &&
+    live.timelineStepAvailable===true && live.typographyAvailable===true;
   adminVisit("publish-hint").textContent=visitCanPublish?
     "管理キーで確認してから保存すると、利用者全員に適用されます。" :
     "公開設定の保存先を利用できません。プレビューとJSONの書き出しは使えます。";
@@ -143,6 +147,7 @@ adminVisit("publish-settings").addEventListener("click",async()=>{
   try {
     const result=await verifyOrSaveVisit("PUT",visitAdminKey,{version:1,settings,revision:expectedVisitRevision});
     if(result.version!==1||!Number.isInteger(result.revision)||result.settings?.timelineStep!==settings.timelineStep||
+       !Object.keys(visitTypography).every(key=>result.settings?.[key]===settings[key])||
        !normalizeVisitSettings(result.settings))
       throw new Error("公開設定の保存結果を確認できませんでした。");
     expectedVisitRevision=result.revision;

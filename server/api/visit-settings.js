@@ -28,6 +28,12 @@ export function normalizeVisitSettings(value) {
     if (![1, 5, 10, 50].includes(value.timelineStep)) return null;
     settings.timelineStep = value.timelineStep;
   }
+  for (const key of ["headerTextScale", "timelineTitleScale", "timelineInfoScale", "timelineYearScale"]) {
+    const scale = value[key];
+    if (scale === undefined) continue;
+    if (!Number.isInteger(scale) || scale < 75 || scale > 150) return null;
+    settings[key] = scale;
+  }
   if (value.timelineEvents === undefined) return settings;
   const timelineEvents = normalizeTimelineEvents(value.timelineEvents);
   return timelineEvents ? {...settings, timelineEvents} : null;
@@ -66,7 +72,7 @@ export function visitSettingsAPI(connect=neon, env=process.env) {
         const [row]=await sql`SELECT settings, revision FROM visit_public_settings WHERE id = 1`;
         const settings=normalizeVisitSettings(row?.settings);
         if(row&&!settings)return respond({error:"保存された設定の形式を確認できませんでした。"},503);
-        return respond({version:1,settings,revision:row?.revision??0,adminAvailable,timelineEventsAvailable:true,timelineStepAvailable:true});
+        return respond({version:1,settings,revision:row?.revision??0,adminAvailable,timelineEventsAvailable:true,timelineStepAvailable:true,typographyAvailable:true});
       }
       if(request.headers.get("content-type")?.split(";")[0].trim().toLowerCase()!=="application/json")
         return respond({error:"設定はJSONで送信してください。"},415);
