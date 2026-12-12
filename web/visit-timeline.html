@@ -7,11 +7,13 @@
   <meta name="referrer" content="no-referrer">
   <title>年表で見る｜画の時代、絵の呼吸</title>
   <link rel="icon" type="image/png" sizes="32x32" href="./favicon.png">
-  <link rel="stylesheet" href="./visit.css?v=timeline-1">
-  <link rel="stylesheet" href="./visit-timeline.css?v=1">
+  <link rel="stylesheet" href="./artwork-crop.css?v=1">
+  <link rel="stylesheet" href="./visit.css?v=crop-1">
+  <link rel="stylesheet" href="./visit-timeline.css?v=2">
   <script src="./chronology.js?v=timeline-1" defer></script>
-  <script src="./visit-shared.js?v=timeline-1" defer></script>
-  <script src="./visit-timeline.js?v=1" defer></script>
+  <script src="./artwork-crop.js?v=1" defer></script>
+  <script src="./visit-shared.js?v=crop-1" defer></script>
+  <script src="./visit-timeline.js?v=2" defer></script>
 </head>
 <body class="visitor-timeline">
   <header class="mast shell">
@@ -21,7 +23,7 @@
   <main class="shell">
     <section class="heading" aria-labelledby="page-title">
       <div><p class="kicker">COLLECTION TIMELINE</p><h1 id="page-title">年表で見る</h1></div>
-      <p class="intro">作品を、つくられた時代の<br>出来事とともにたどります。</p>
+      <p class="intro">作品と出来事を、<br>古い年代から順にたどります。</p>
     </section>
     <nav class="visit-views" aria-label="作品の見方">
       <a href="./visit.html">絵を見る</a>
@@ -31,7 +33,7 @@
     <p id="load-status" class="result-status" role="status">資料を読み込んでいます…</p>
     <button type="button" id="retry" hidden>読み込み直す</button>
     <div id="visit-timeline" hidden>
-      <section class="timeline-navigation" aria-label="年代を選ぶ">
+      <section class="timeline-navigation" aria-label="年代と表示条件">
         <div class="timeline-controls">
           <label class="timeline-step">表示間隔<select id="step"><option value="1">1年</option><option value="5" selected>5年</option><option value="10">10年</option><option value="50">50年</option></select></label>
           <form id="year-jump" class="year-jump">
@@ -39,53 +41,25 @@
             <input id="jump-year" type="number" required inputmode="numeric" step="1">
             <button type="submit">移動</button>
           </form>
-          <label class="image-filter"><input id="images" type="checkbox" checked>画像のある資料のみ</label>
-          <button id="undated" type="button" aria-pressed="false">制作年不詳</button>
+          <label class="image-filter"><input id="images" type="checkbox" checked>画像のある作品のみ</label>
+          <button id="undated" type="button" aria-pressed="false">制作年不詳へ</button>
         </div>
-        <div class="timeline-axis">
-          <button id="previous" type="button" aria-label="前の年代へ"><span aria-hidden="true">←</span></button>
-          <div class="timeline-years" id="years" role="group" aria-label="年表の目盛"></div>
-          <button id="next" type="button" aria-label="次の年代へ"><span aria-hidden="true">→</span></button>
-        </div>
+        <details class="timeline-track-options">
+          <summary>出来事の表示</summary>
+          <fieldset class="event-tracks" aria-label="表示する分野">
+            <label><input type="checkbox" name="track" value="university" checked>大学・資料館</label>
+            <label><input type="checkbox" name="track" value="art" checked>美術・展覧会</label>
+            <label><input type="checkbox" name="track" value="society" checked>京都・社会</label>
+          </fieldset>
+        </details>
       </section>
-      <section aria-labelledby="period-title">
-        <div class="period-heading">
-          <h2 id="period-title"></h2>
-          <p id="period-era"></p>
-          <button id="jump-to-events" class="timeline-jump-link" type="button">出来事を見る ↓</button>
-        </div>
-        <div class="period-content">
-          <section class="period-works" aria-labelledby="works-title">
-            <div class="period-works-heading">
-              <h3 id="works-title" tabindex="-1">この時期の作品</h3>
-              <button id="all-period" type="button" hidden>期間全体に戻す</button>
-            </div>
-            <p id="work-status" class="result-status" role="status"></p>
-            <div id="exact" class="timeline-gallery"></div>
-            <button id="more-exact" type="button" class="more" hidden>さらに見る <span aria-hidden="true">↓</span></button>
-            <details id="range-panel" class="timeline-ranges" hidden>
-              <summary id="range-title"></summary>
-              <p>制作年代が選んだ期間と重なる作品です。</p>
-              <div id="ranges" class="timeline-gallery"></div>
-              <button id="more-ranges" type="button" class="more" hidden>さらに見る <span aria-hidden="true">↓</span></button>
-            </details>
-          </section>
-          <aside id="period-history" class="period-history" aria-labelledby="events-title">
-            <div class="period-works-heading">
-              <h3 id="events-title" tabindex="-1">同時代の出来事</h3>
-              <button id="jump-to-works" class="timeline-jump-link" type="button">作品に戻る ↑</button>
-            </div>
-            <fieldset class="event-tracks">
-              <legend>表示する分野</legend>
-              <label><input type="checkbox" name="track" value="university" checked>大学・資料館</label>
-              <label><input type="checkbox" name="track" value="art" checked>美術・展覧会</label>
-              <label><input type="checkbox" name="track" value="society" checked>京都・社会</label>
-            </fieldset>
-            <ol id="events" class="timeline-events"></ol>
-            <p id="event-empty" hidden>この期間に表示する出来事はありません。</p>
-          </aside>
-        </div>
-      </section>
+      <nav id="timeline-axis" class="timeline-axis" aria-label="年代の目盛">
+        <button id="previous" type="button" aria-label="前の年代へ"><span aria-hidden="true">←</span></button>
+        <div class="timeline-years" id="years" role="group" aria-label="年表の目盛"></div>
+        <button id="next" type="button" aria-label="次の年代へ"><span aria-hidden="true">→</span></button>
+      </nav>
+      <p class="timeline-note">制作年代に幅のある作品は、記録された年代の始まりに掲載しています。</p>
+      <div id="periods"></div>
     </div>
   </main>
   <footer class="shell footer">

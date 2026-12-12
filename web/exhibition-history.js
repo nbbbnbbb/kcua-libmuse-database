@@ -104,13 +104,7 @@ function displayHistoryRows() {
       }
       const art = historyNode("span", "", "history-art");
       if (catalogWork?.image) {
-        const im = document.createElement("img");
-        im.src = catalogWork.image;
-        im.alt = "";
-        im.loading = "lazy";
-        im.decoding = "async";
-        im.addEventListener("error", () => art.replaceChildren(historyNode("span","画像を表示できません")), {once:true});
-        art.append(im);
+        art.innerHTML = imageMarkup(catalogWork);
       } else {
         art.append(historyNode("span", catalogWork ? "画像なし" : "目録と未照合"));
       }

@@ -32,6 +32,8 @@ STATIC = {
     "/favicon.png": ROOT / "web" / "favicon.png",
     "/style.css": ROOT / "web" / "style.css",
     "/app.js": ROOT / "web" / "app.js",
+    "/artwork-crop.js": ROOT / "web" / "artwork-crop.js",
+    "/artwork-crop.css": ROOT / "web" / "artwork-crop.css",
     "/gallery-display.js": ROOT / "web" / "gallery-display.js",
     "/gallery-defaults-cloud.js": ROOT / "web" / "gallery-defaults-cloud.js",
     "/network.js": ROOT / "web" / "network.js",

@@ -1,0 +1,21 @@
+.artwork-window {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  container-type: size;
+}
+.artwork-crop {
+  position: relative;
+  overflow: hidden;
+  width: min(100cqw, calc(100cqh * var(--crop-ratio, 1)));
+  aspect-ratio: var(--crop-ratio, 1);
+}
+.artwork-crop > img {
+  display: block;
+  position: absolute;
+  width: var(--image-width, 100%);
+  height: var(--image-height, 100%);
+  left: var(--image-left, 0%);
+  top: var(--image-top, 0%);
+}
