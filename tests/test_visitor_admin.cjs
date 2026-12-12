@@ -81,8 +81,19 @@ test("visitor publishing issues a temporary credential that can only update visi
 
   const visitorOnly = visitSettingsAPI(connect, {VISIT_SETTINGS_ADMIN_TOKEN: visitAdminKey});
   assert.equal((await visitorOnly.fetch(request("POST", adminKey))).status, 403);
-  const visitPublish = await put(visitAdminKey, 2);
-  assert.equal(visitPublish.status, 200);
-  const browserCredential = (await visitPublish.json()).session.token;
-  assert.equal((await visitorOnly.fetch(request("PUT", browserCredential, 3))).status, 200);
+
+  const launch = await visitorOnly.fetch(request("POST", visitAdminKey));
+  assert.equal(launch.status, 200);
+  const {launchToken} = await launch.json();
+  assert.match(launchToken, /^visit-launch-v1\./);
+  assert.equal((await visitorOnly.fetch(request("PUT", launchToken, 2))).status, 403);
+  assert.equal((await visitorOnly.fetch(request("POST", launchToken, undefined, "https://example.test"))).status, 403);
+  const handoff = await visitorOnly.fetch(request("POST", launchToken));
+  assert.equal(handoff.status, 200);
+  const {session: browserSession} = await handoff.json();
+  assert.equal(row.revision, 2);
+  assert.equal((await visitorOnly.fetch(request("POST", browserSession.token))).status, 403);
+  assert.equal((await visitorOnly.fetch(request("PUT", browserSession.token, 2))).status, 200);
+  now += 120_000;
+  assert.equal((await visitorOnly.fetch(request("POST", launchToken))).status, 403);
 });

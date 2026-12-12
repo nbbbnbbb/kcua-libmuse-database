@@ -4,25 +4,26 @@ import {authorizeGalleryAdmin} from "./gallery-defaults.js";
 
 const publicOrigin = "https://nbbbnbbb.github.io";
 const timelineEventCategories = ["university", "kyotoArt", "nihonga", "art", "society"];
-const visitSessionLifetimeSeconds = 30 * 24 * 60 * 60;
+const visitSession = {prefix:"visit-v1", purpose:"visit-settings/v1", seconds:30 * 24 * 60 * 60};
+const visitLaunch = {prefix:"visit-launch-v1", purpose:"visit-settings/launch-v1", seconds:120};
 
-function signVisitSession(token, origin, expires) {
-  return createHmac("sha256", token).update(`visit-settings/v1\n${origin}\n${expires}`).digest("base64url");
+function signVisitCredential(token, origin, type, expires) {
+  return createHmac("sha256", token).update(`${type.purpose}\n${origin}\n${expires}`).digest("base64url");
 }
 
-function createVisitSession(token, origin) {
-  const expires = Math.floor(Date.now()/1000) + visitSessionLifetimeSeconds;
+function createVisitCredential(token, origin, type) {
+  const expires = Math.floor(Date.now()/1000) + type.seconds;
   return {
-    token: `visit-v1.${expires}.${signVisitSession(token, origin, expires)}`,
+    token: `${type.prefix}.${expires}.${signVisitCredential(token, origin, type, expires)}`,
     expiresAt: expires * 1000,
   };
 }
 
-function authorizeVisitSession(request, token, origin) {
-  const match = request.headers.get("authorization")?.match(/^Bearer visit-v1\.(\d{1,12})\.([A-Za-z0-9_-]{43})$/);
-  if (!match || Number(match[1])*1000 <= Date.now()) return false;
-  const [, expires, signature] = match;
-  return timingSafeEqual(Buffer.from(signature), Buffer.from(signVisitSession(token, origin, expires)));
+function authorizeVisitCredential(request, token, origin, type) {
+  const match = request.headers.get("authorization")?.match(/^Bearer ([a-z0-9-]+)\.(\d{1,12})\.([A-Za-z0-9_-]{43})$/);
+  if (match?.[1]!==type.prefix || Number(match[2])*1000 <= Date.now()) return false;
+  const [, , expires, signature] = match;
+  return timingSafeEqual(Buffer.from(signature), Buffer.from(signVisitCredential(token, origin, type, expires)));
 }
 
 function normalizeTimelineEvents(value) {
@@ -93,11 +94,17 @@ export function visitSettingsAPI(connect=neon, env=process.env) {
     }
     if(!["GET","POST","PUT"].includes(method))return respond({error:"未対応の操作です。"},405);
     if(new URL(request.url).search)return respond({error:"URLの形式を確認してください。"},400);
-    const adminToken=method!=="GET" && writeOrigin && adminTokens.find(token=>authorizeGalleryAdmin(request,token));
+    let adminToken;
     if(method!=="GET"){
-      if(!adminToken&&(method!=="PUT"||!writeOrigin||!adminTokens.some(token=>authorizeVisitSession(request,token,allowedOrigin))))
-        return respond({error:"公開設定を変更する権限がありません。"},403);
-      if(method==="POST")return respond({authorized:true});
+      const forbidden=()=>respond({error:"公開設定を変更する権限がありません。"},403);
+      if(!writeOrigin)return forbidden();
+      adminToken=adminTokens.find(token=>authorizeGalleryAdmin(request,token));
+      if(method==="POST"){
+        if(adminToken)return respond({authorized:true,launchToken:createVisitCredential(adminToken,allowedOrigin,visitLaunch).token});
+        const launchSigner=adminTokens.find(token=>authorizeVisitCredential(request,token,allowedOrigin,visitLaunch));
+        return launchSigner ? respond({authorized:true,session:createVisitCredential(launchSigner,allowedOrigin,visitSession)}) : forbidden();
+      }
+      if(!adminToken&&!adminTokens.some(token=>authorizeVisitCredential(request,token,allowedOrigin,visitSession)))return forbidden();
     }
     try {
       const sql=connect(env.DATABASE_URL);
@@ -127,7 +134,7 @@ export function visitSettingsAPI(connect=neon, env=process.env) {
           revision = revision + 1 WHERE id = 1 AND revision = ${previous} RETURNING settings, revision`;
       if(!row)return respond({error:"別の設定が先に保存されました。再読み込みして内容をご確認ください。"},409);
       const result={version:1,settings:normalizeVisitSettings(row.settings) ?? settings,revision:row.revision};
-      if(adminToken && data.requestSession===true)result.session=createVisitSession(adminToken,allowedOrigin);
+      if(adminToken && data.requestSession===true)result.session=createVisitCredential(adminToken,allowedOrigin,visitSession);
       return respond(result);
     } catch(error){
       console.error("Visit settings unavailable",error?.code??error?.name);
