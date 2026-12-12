@@ -2,6 +2,10 @@
 
 const adminVisit = (id) => document.getElementById(id);
 const visitForm = adminVisit("visit-settings");
+const publishVisitForm = adminVisit("publish-visit");
+const visitKeyInput = adminVisit("visit-key");
+const rememberVisitInput = adminVisit("visit-remember");
+const visitBrowserSessionKey = "kcua-visit-admin-session-v1";
 const {timelineEvents: defaultVisitTimeline, ...galleryVisitDefaults} = visitDefaultSettings;
 const settingNames = Object.keys(galleryVisitDefaults);
 const timelineFields = adminVisit("visit-timeline-fields");
@@ -14,10 +18,32 @@ const settingsUnits = {
 const field = (key) => visitForm.elements.namedItem(key);
 const setVisitStatus = (text) => {adminVisit("visit-admin-status").textContent=text;};
 let expectedVisitRevision=0;
-let visitAdminKey="";
+let visitPageSession=null;
 let visitAdminBusy=false;
 let visitFormTouched=false;
 let visitCanPublish=false;
+
+function validVisitSession(session) {
+  return typeof session?.token==="string" && session.token.startsWith("visit-v1.") &&
+    Number.isSafeInteger(session.expiresAt) && session.expiresAt>Date.now();
+}
+
+function readVisitBrowserSession() {
+  try {
+    const session=JSON.parse(localStorage.getItem(visitBrowserSessionKey));
+    if(validVisitSession(session))return session;
+  } catch { /* Publishing without browser storage is supported. */ }
+  return null;
+}
+
+function currentVisitSession() {
+  return validVisitSession(visitPageSession) ? visitPageSession : readVisitBrowserSession();
+}
+
+function clearVisitSession() {
+  visitPageSession=null;
+  try {localStorage.removeItem(visitBrowserSessionKey);} catch { /* Storage can be unavailable. */ }
+}
 
 function readVisitForm() {
   const gallery = Object.fromEntries(settingNames.map(key=>{
@@ -47,17 +73,18 @@ function fillVisitForm(settings) {
 }
 
 function visitAdminState() {
-  const verified=Boolean(visitAdminKey);
-  adminVisit("verify-visit").hidden=!visitCanPublish||verified;
-  adminVisit("publish-visit").hidden=!visitCanPublish||!verified;
-  for(const name of ["verify-key","publish-settings","lock-settings"])adminVisit(name).disabled=visitAdminBusy;
+  const hasSession=Boolean(currentVisitSession());
+  publishVisitForm.hidden=!visitCanPublish;
+  adminVisit("visit-key-fields").hidden=hasSession;
+  adminVisit("lock-settings").hidden=!hasSession;
+  for(const control of publishVisitForm.elements)control.disabled=visitAdminBusy;
 }
 
-function verifyOrSaveVisit(method, key, body) {
-  const headers={Authorization:"Bearer "+key};
-  if(body)headers["Content-Type"]="application/json";
-  return visitSettingsFetch(visitSettingsEndpoint,{method,headers,cache:"no-store",
-    body:body?JSON.stringify(body):undefined},6500);
+function saveVisitSettings(key, body) {
+  return visitSettingsFetch(visitSettingsEndpoint,{
+    method:"PUT",headers:{Authorization:"Bearer "+key,"Content-Type":"application/json"},
+    cache:"no-store",body:JSON.stringify(body),
+  },6500);
 }
 
 async function initializeAdminVisit() {
@@ -67,8 +94,9 @@ async function initializeAdminVisit() {
   expectedVisitRevision=live?.revision??0;
   visitCanPublish=live?.adminAvailable===true && live.timelineEventsAvailable===true &&
     live.timelineStepAvailable===true && live.typographyAvailable===true;
+  adminVisit("remember-visit-browser").hidden=live?.browserSessionAvailable!==true;
   adminVisit("publish-hint").textContent=visitCanPublish?
-    "管理キーで確認してから保存すると、利用者全員に適用されます。" :
+    "「公開版に反映」を押すと、利用者全員に適用されます。" :
     "公開設定の保存先を利用できません。プレビューとJSONの書き出しは使えます。";
   visitAdminState();
 }
@@ -109,53 +137,67 @@ adminVisit("download-settings").addEventListener("click",()=>{
   setVisitStatus("設定JSONを書き出しました。公開設定は変えていません。");
 });
 
-adminVisit("verify-key").addEventListener("click",async()=>{
-  if(visitAdminBusy||!visitCanPublish)return;
-  const input=adminVisit("visit-key");
-  const candidate=input.value.trim();
-  input.value="";
-  if(!candidate){setVisitStatus("管理キーを入力してください。");input.focus();return;}
-  visitAdminBusy=true;visitAdminState();
-  try {
-    const result=await verifyOrSaveVisit("POST",candidate);
-    if(result.authorized!==true)throw new Error("管理権限を確認できませんでした。");
-    visitAdminKey=candidate;
-    setVisitStatus("管理権限を確認しました。保存するまでは公開版に反映されません。");
-  } catch(error){
-    setVisitStatus(error.status===403?"管理キーか接続先を確認してください。":(error.message||"管理権限を確認できませんでした。"));
-    input.focus();
-  } finally {
-    visitAdminBusy=false;visitAdminState();
-    if(visitAdminKey)adminVisit("publish-settings").focus();
-  }
-});
-adminVisit("visit-key").addEventListener("keydown",(event)=>{
-  if(event.key==="Enter"){event.preventDefault();adminVisit("verify-key").click();}
+window.addEventListener("storage",event=>{
+  if(event.key===visitBrowserSessionKey||event.key===null)visitAdminState();
 });
 
 adminVisit("lock-settings").addEventListener("click",()=>{
-  visitAdminKey="";visitAdminState();
+  clearVisitSession();
+  rememberVisitInput.checked=false;
+  visitAdminState();
   setVisitStatus("管理操作を終了しました。");
-  adminVisit("visit-key").focus();
+  visitKeyInput.focus();
 });
 
-adminVisit("publish-settings").addEventListener("click",async()=>{
-  if(visitAdminBusy||!visitAdminKey)return;
+publishVisitForm.addEventListener("submit",async event=>{
+  event.preventDefault();
+  if(visitAdminBusy||!visitCanPublish)return;
+  const session=currentVisitSession();
+  const key=session?.token||visitKeyInput.value.trim();
+  if(!key){
+    visitAdminState();
+    setVisitStatus("管理キーを入力してください。");
+    visitKeyInput.focus();
+    return;
+  }
   const settings=readVisitForm();
-  if(!settings||!window.confirm("この設定をギャラリーと年表の既定値として全利用者に適用しますか？"))return;
+  if(!settings)return;
+  const rememberBrowser=!session&&rememberVisitInput.checked;
+  let focusKey=false;
   visitAdminBusy=true;visitAdminState();
+  setVisitStatus("公開設定を保存しています…");
   try {
-    const result=await verifyOrSaveVisit("PUT",visitAdminKey,{version:1,settings,revision:expectedVisitRevision});
+    const result=await saveVisitSettings(key,{version:1,settings,revision:expectedVisitRevision,requestSession:!session});
     if(result.version!==1||!Number.isInteger(result.revision)||result.settings?.timelineStep!==settings.timelineStep||
        !Object.keys(visitTypography).every(key=>result.settings?.[key]===settings[key])||
        !normalizeVisitSettings(result.settings))
       throw new Error("公開設定の保存結果を確認できませんでした。");
     expectedVisitRevision=result.revision;
-    setVisitStatus("ギャラリーと年表の公開設定を保存しました。");
+    visitKeyInput.value="";
+    if(validVisitSession(result.session))visitPageSession=result.session;
+    let remembered=false;
+    if(rememberBrowser&&visitPageSession){
+      try {
+        localStorage.setItem(visitBrowserSessionKey,JSON.stringify(visitPageSession));
+        visitPageSession=null;
+        remembered=true;
+      } catch { /* Keep this page authorized when storage is blocked. */ }
+    }
+    const saved="ギャラリーと年表の公開設定を保存しました。";
+    setVisitStatus(rememberBrowser&&!remembered ? saved+"このブラウザーに管理権限を記憶できませんでした。" : saved);
   } catch(error){
-    if(error.status===403)visitAdminKey="";
-    setVisitStatus(error.message||"公開設定を保存できませんでした。");
-  } finally {visitAdminBusy=false;visitAdminState();}
+    if(error.status===403){
+      if(session)clearVisitSession();
+      visitKeyInput.value="";
+      focusKey=true;
+      setVisitStatus(session ? "管理権限を更新するため、管理キーを入力して公開してください。" : "管理キーを確認してください。");
+    } else setVisitStatus(error.message||"公開設定を保存できませんでした。");
+  } finally {
+    visitAdminBusy=false;
+    visitAdminState();
+    if(focusKey)visitKeyInput.focus();
+    else if(!session&&currentVisitSession())adminVisit("publish-settings").focus();
+  }
 });
 
 initializeAdminVisit();

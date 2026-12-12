@@ -1,8 +1,29 @@
+import {createHmac, timingSafeEqual} from "node:crypto";
 import {neon} from "@neondatabase/serverless";
 import {authorizeGalleryAdmin} from "./gallery-defaults.js";
 
 const publicOrigin = "https://nbbbnbbb.github.io";
 const timelineEventCategories = ["university", "kyotoArt", "nihonga", "art", "society"];
+const visitSessionLifetimeSeconds = 30 * 24 * 60 * 60;
+
+function signVisitSession(token, origin, expires) {
+  return createHmac("sha256", token).update(`visit-settings/v1\n${origin}\n${expires}`).digest("base64url");
+}
+
+function createVisitSession(token, origin) {
+  const expires = Math.floor(Date.now()/1000) + visitSessionLifetimeSeconds;
+  return {
+    token: `visit-v1.${expires}.${signVisitSession(token, origin, expires)}`,
+    expiresAt: expires * 1000,
+  };
+}
+
+function authorizeVisitSession(request, token, origin) {
+  const match = request.headers.get("authorization")?.match(/^Bearer visit-v1\.(\d{1,12})\.([A-Za-z0-9_-]{43})$/);
+  if (!match || Number(match[1])*1000 <= Date.now()) return false;
+  const [, expires, signature] = match;
+  return timingSafeEqual(Buffer.from(signature), Buffer.from(signVisitSession(token, origin, expires)));
+}
 
 function normalizeTimelineEvents(value) {
   if (!value || typeof value.enabled !== "boolean" ||
@@ -62,8 +83,10 @@ export function visitSettingsAPI(connect=neon, env=process.env) {
     }
     if(!["GET","POST","PUT"].includes(method))return respond({error:"未対応の操作です。"},405);
     if(new URL(request.url).search)return respond({error:"URLの形式を確認してください。"},400);
+    const adminAuthorized=method!=="GET" && writeOrigin && authorizeGalleryAdmin(request,token);
     if(method!=="GET"){
-      if(!writeOrigin||!authorizeGalleryAdmin(request,token))return respond({error:"公開設定を変更する権限がありません。"},403);
+      const sessionAuthorized=method==="PUT" && writeOrigin && adminAvailable && authorizeVisitSession(request,token,allowedOrigin);
+      if(!adminAuthorized&&!sessionAuthorized)return respond({error:"公開設定を変更する権限がありません。"},403);
       if(method==="POST")return respond({authorized:true});
     }
     try {
@@ -72,7 +95,7 @@ export function visitSettingsAPI(connect=neon, env=process.env) {
         const [row]=await sql`SELECT settings, revision FROM visit_public_settings WHERE id = 1`;
         const settings=normalizeVisitSettings(row?.settings);
         if(row&&!settings)return respond({error:"保存された設定の形式を確認できませんでした。"},503);
-        return respond({version:1,settings,revision:row?.revision??0,adminAvailable,timelineEventsAvailable:true,timelineStepAvailable:true,typographyAvailable:true});
+        return respond({version:1,settings,revision:row?.revision??0,adminAvailable,timelineEventsAvailable:true,timelineStepAvailable:true,typographyAvailable:true,browserSessionAvailable:true});
       }
       if(request.headers.get("content-type")?.split(";")[0].trim().toLowerCase()!=="application/json")
         return respond({error:"設定はJSONで送信してください。"},415);
@@ -92,7 +115,9 @@ export function visitSettingsAPI(connect=neon, env=process.env) {
         await sql`UPDATE visit_public_settings SET settings = settings || ${JSON.stringify(settings)}::jsonb,
           revision = revision + 1 WHERE id = 1 AND revision = ${previous} RETURNING settings, revision`;
       if(!row)return respond({error:"別の設定が先に保存されました。再読み込みして内容をご確認ください。"},409);
-      return respond({version:1,settings:normalizeVisitSettings(row.settings) ?? settings,revision:row.revision});
+      const result={version:1,settings:normalizeVisitSettings(row.settings) ?? settings,revision:row.revision};
+      if(adminAuthorized && data.requestSession===true)result.session=createVisitSession(token,allowedOrigin);
+      return respond(result);
     } catch(error){
       console.error("Visit settings unavailable",error?.code??error?.name);
       return respond({error:"公開用の設定を利用できませんでした。"},503);
