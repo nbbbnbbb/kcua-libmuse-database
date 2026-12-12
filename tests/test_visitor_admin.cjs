@@ -8,7 +8,11 @@ const vm = require("node:vm");
 const root = path.join(__dirname, "..");
 const origin = "https://nbbbnbbb.github.io";
 const adminKey = "a".repeat(48);
-const settings = JSON.parse(readFileSync(path.join(root, "web", "visit-config.json"), "utf8")).settings;
+const settings = {
+  ...JSON.parse(readFileSync(path.join(root, "web", "visit-config.json"), "utf8")).settings,
+  timelineExhibitBorderColor: "#2288cc",
+  timelineExhibitBorderWidth: 7,
+};
 
 function loadAPI(name, globals) {
   const code = readFileSync(path.join(root, "server", "api", name + ".js"), "utf8")
@@ -64,5 +68,8 @@ test("visitor publishing issues a temporary credential that can only update visi
   const published = await (await live.fetch(request("GET", ""))).json();
   assert.equal(published.revision, 2);
   assert.equal(published.browserSessionAvailable, true);
+  assert.equal(published.timelineExhibitBorderAvailable, true);
+  assert.equal(published.settings.timelineExhibitBorderColor, settings.timelineExhibitBorderColor);
+  assert.equal(published.settings.timelineExhibitBorderWidth, settings.timelineExhibitBorderWidth);
   assert.equal(published.session, undefined);
 });

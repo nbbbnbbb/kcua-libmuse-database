@@ -4,6 +4,7 @@ const visitDefaultSettings = Object.freeze({
   motion:true, speed:18, variation:35, direction:"mixed", hover:true, zoom:112, gap:5, density:100, trim:true,
   timelineStep:5,
   timelineEvents:defaultChronologySettings,
+  timelineExhibitBorderColor:"#e7bc84", timelineExhibitBorderWidth:2,
   headerTextScale:115, timelineTitleScale:120, timelineInfoScale:120, timelineYearScale:90,
 });
 const visitTypography = {
@@ -25,13 +26,18 @@ function normalizeVisitSettings(value) {
       !["mixed","alternating","left","right"].includes(direction) || !visitTimelineSteps.includes(timelineStep)) return null;
   const timelineEvents=value.timelineEvents===undefined ? defaultChronologySettings : normalizeChronologySettings(value.timelineEvents);
   if (!timelineEvents) return null;
+  const {timelineExhibitBorderColor=visitDefaultSettings.timelineExhibitBorderColor,
+    timelineExhibitBorderWidth=visitDefaultSettings.timelineExhibitBorderWidth} = value;
+  if (typeof timelineExhibitBorderColor !== "string" || !/^#[0-9a-f]{6}$/i.test(timelineExhibitBorderColor) ||
+      !Number.isInteger(timelineExhibitBorderWidth) || timelineExhibitBorderWidth < 1 || timelineExhibitBorderWidth > 10) return null;
   const textSizes = {};
   for (const key of Object.keys(visitTypography)) {
     const scale = value[key] === undefined ? visitDefaultSettings[key] : value[key];
     if (!Number.isInteger(scale) || scale < 75 || scale > 150) return null;
     textSizes[key] = scale;
   }
-  return {motion,speed,variation,direction,hover,zoom,gap,density,trim,timelineStep,timelineEvents,...textSizes};
+  return {motion,speed,variation,direction,hover,zoom,gap,density,trim,timelineStep,timelineEvents,
+    timelineExhibitBorderColor:timelineExhibitBorderColor.toLowerCase(),timelineExhibitBorderWidth,...textSizes};
 }
 
 function applyVisitTypography(settings) {
@@ -57,7 +63,7 @@ async function visitSettingsFetch(url, init = {}, ms = 3500) {
 
 async function bundledVisitSettings() {
   try {
-    const data=await visitSettingsFetch("./visit-config.json?v=3", {}, 2200);
+    const data=await visitSettingsFetch("./visit-config.json?v=4", {}, 2200);
     if (data.version===1) return normalizeVisitSettings(data.settings) || {...visitDefaultSettings};
   } catch { /* Offline/default path still works. */ }
   return {...visitDefaultSettings};

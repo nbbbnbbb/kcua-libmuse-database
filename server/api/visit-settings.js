@@ -49,6 +49,15 @@ export function normalizeVisitSettings(value) {
     if (![1, 5, 10, 50].includes(value.timelineStep)) return null;
     settings.timelineStep = value.timelineStep;
   }
+  const {timelineExhibitBorderColor, timelineExhibitBorderWidth} = value;
+  if (timelineExhibitBorderColor !== undefined) {
+    if (typeof timelineExhibitBorderColor !== "string" || !/^#[0-9a-f]{6}$/i.test(timelineExhibitBorderColor)) return null;
+    settings.timelineExhibitBorderColor = timelineExhibitBorderColor.toLowerCase();
+  }
+  if (timelineExhibitBorderWidth !== undefined) {
+    if (!Number.isInteger(timelineExhibitBorderWidth) || timelineExhibitBorderWidth < 1 || timelineExhibitBorderWidth > 10) return null;
+    settings.timelineExhibitBorderWidth = timelineExhibitBorderWidth;
+  }
   for (const key of ["headerTextScale", "timelineTitleScale", "timelineInfoScale", "timelineYearScale"]) {
     const scale = value[key];
     if (scale === undefined) continue;
@@ -95,7 +104,8 @@ export function visitSettingsAPI(connect=neon, env=process.env) {
         const [row]=await sql`SELECT settings, revision FROM visit_public_settings WHERE id = 1`;
         const settings=normalizeVisitSettings(row?.settings);
         if(row&&!settings)return respond({error:"保存された設定の形式を確認できませんでした。"},503);
-        return respond({version:1,settings,revision:row?.revision??0,adminAvailable,timelineEventsAvailable:true,timelineStepAvailable:true,typographyAvailable:true,browserSessionAvailable:true});
+        return respond({version:1,settings,revision:row?.revision??0,adminAvailable,timelineEventsAvailable:true,
+          timelineStepAvailable:true,typographyAvailable:true,browserSessionAvailable:true,timelineExhibitBorderAvailable:true});
       }
       if(request.headers.get("content-type")?.split(";")[0].trim().toLowerCase()!=="application/json")
         return respond({error:"設定はJSONで送信してください。"},415);

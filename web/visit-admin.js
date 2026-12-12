@@ -13,6 +13,7 @@ timelineFields.innerHTML = chronologyFields();
 fillChronologyFields(timelineFields, defaultVisitTimeline);
 const settingsUnits = {
   speed:" px/秒", variation:"%", density:"%", gap:" px", zoom:"%",
+  timelineExhibitBorderWidth:" px",
   ...Object.fromEntries(Object.keys(visitTypography).map(key=>[key,"%"])),
 };
 const field = (key) => visitForm.elements.namedItem(key);
@@ -93,7 +94,7 @@ async function initializeAdminVisit() {
   if(!visitFormTouched)fillVisitForm(normalizeVisitSettings(live?.settings)||bundled);
   expectedVisitRevision=live?.revision??0;
   visitCanPublish=live?.adminAvailable===true && live.timelineEventsAvailable===true &&
-    live.timelineStepAvailable===true && live.typographyAvailable===true;
+    live.timelineStepAvailable===true && live.typographyAvailable===true && live.timelineExhibitBorderAvailable===true;
   adminVisit("remember-visit-browser").hidden=live?.browserSessionAvailable!==true;
   adminVisit("publish-hint").textContent=visitCanPublish?
     "「公開版に反映」を押すと、利用者全員に適用されます。" :
@@ -169,6 +170,8 @@ publishVisitForm.addEventListener("submit",async event=>{
   try {
     const result=await saveVisitSettings(key,{version:1,settings,revision:expectedVisitRevision,requestSession:!session});
     if(result.version!==1||!Number.isInteger(result.revision)||result.settings?.timelineStep!==settings.timelineStep||
+       result.settings?.timelineExhibitBorderColor!==settings.timelineExhibitBorderColor||
+       result.settings?.timelineExhibitBorderWidth!==settings.timelineExhibitBorderWidth||
        !Object.keys(visitTypography).every(key=>result.settings?.[key]===settings[key])||
        !normalizeVisitSettings(result.settings))
       throw new Error("公開設定の保存結果を確認できませんでした。");
