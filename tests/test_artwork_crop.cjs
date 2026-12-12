@@ -83,6 +83,7 @@ test("visitor thumbnails and enlarged details use clipping with or without catal
       tag,
       children: [],
       dataset: {},
+      classList: {add() {}, toggle() {}},
       style: {setProperty() {}},
       append(...children) { this.children.push(...children); },
       replaceChildren(...children) { this.children = children; },

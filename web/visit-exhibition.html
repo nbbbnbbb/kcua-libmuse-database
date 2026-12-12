@@ -7,8 +7,14 @@
   <meta name="referrer" content="no-referrer">
   <title>第1期の出品作品｜画の時代、絵の呼吸</title>
   <link rel="icon" type="image/png" sizes="32x32" href="./favicon.png">
-  <link rel="stylesheet" href="./visit.css?v=wide-layout-1">
-  <script src="./visit-exhibition.js" defer></script>
+  <link rel="stylesheet" href="./artwork-crop.css?v=1">
+  <link rel="stylesheet" href="./visit.css?v=visit-filters-1">
+  <script src="./chronology-settings.js?v=1" defer></script>
+  <script src="./visit-config.js?v=visit-filters-1" defer></script>
+  <script src="./artwork-crop.js?v=1" defer></script>
+  <script src="./visit-shared.js?v=visit-filters-1" defer></script>
+  <script src="./visit-filters.js?v=1" defer></script>
+  <script src="./visit-exhibition.js?v=visit-filters-1" defer></script>
   <script src="./visit-idle-reload.js?v=1" defer></script>
 </head>
 <body>
@@ -16,11 +22,12 @@
     <div class="mast shell">
       <div class="identity"><span class="mark" aria-hidden="true"></span><p class="eyebrow">景聴園 <span>画の時代、絵の呼吸</span></p></div>
       <nav class="visit-views" aria-label="作品の見方">
-        <a href="./visit.html">絵を見る</a>
         <a href="./visit-timeline.html">年表で見る</a>
+        <a href="./visit.html">絵を見る</a>
         <a href="./visit-exhibition.html" aria-current="page">第1期の出品作品</a>
       </nav>
     </div>
+    <div id="visit-filters" class="shell"></div>
   </header>
   <main class="shell exhibit-page">
     <header class="exhibit-heading">
@@ -30,13 +37,16 @@
     </header>
     <p id="exhibit-status" role="status">出品一覧を読み込んでいます…</p>
     <button type="button" id="exhibit-retry" hidden>読み込み直す</button>
-    <nav id="exhibit-walls" class="exhibit-walls" aria-label="展示場所" hidden></nav>
-    <div id="exhibit-works" class="exhibit-works"></div>
+    <div id="exhibit-works" class="results exhibit-works" aria-label="第1期の出品作品"></div>
     <noscript><p>出品一覧の表示には JavaScript が必要です。</p></noscript>
   </main>
   <footer class="shell footer">
     <a href="https://gallery.kcua.ac.jp/archives/2026/15106/">展覧会の公式案内</a>
     <a href="https://libmuse.kcua.ac.jp/muse/">京都市立芸術大学芸術資料館</a>
   </footer>
+  <dialog id="detail" aria-labelledby="work-title">
+    <div class="detail-bar"><span>第1期の出品作品</span><button type="button" id="close" class="close" autofocus>閉じる <span aria-hidden="true">×</span></button></div>
+    <div id="detail-body"></div>
+  </dialog>
 </body>
 </html>

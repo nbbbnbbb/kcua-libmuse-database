@@ -7,8 +7,8 @@
   <meta name="referrer" content="no-referrer">
   <title>ギャラリー・年表の表示設定｜画の時代、絵の呼吸</title>
   <script src="./chronology-settings.js?v=1" defer></script>
-  <script src="./visit-config.js?v=timeline-events-1" defer></script>
-  <script src="./visit-admin.js?v=timeline-events-1" defer></script>
+  <script src="./visit-config.js?v=visit-filters-1" defer></script>
+  <script src="./visit-admin.js?v=visit-filters-1" defer></script>
   <style>
     :root{color-scheme:dark;--ground:#171714;--panel:#22221e;--ink:#f2eee4;--sub:#c2bbae;--line:#444039;--accent:#e7bc84}
     *,*::before,*::after{box-sizing:border-box}
@@ -58,7 +58,7 @@
     <section class="intro" aria-labelledby="admin-title">
       <p class="eyebrow">GALLERY / SETTINGS</p>
       <h1 id="admin-title">展示の見え方を調整</h1>
-      <p>ギャラリーの作品表示と、年表に掲載する出来事を設定します。</p>
+      <p>ギャラリーの作品表示と、年表の表示間隔・出来事を設定します。</p>
     </section>
     <form id="visit-settings">
       <fieldset>
@@ -82,7 +82,10 @@
         <label class="control"><span class="control-top">選んだ作品の拡大率 <output for="zoom"></output></span><input type="range" name="zoom" id="zoom" min="100" max="135" value="112"></label>
       </fieldset>
       <fieldset id="visit-timeline-settings">
-        <legend>年表の出来事</legend>
+        <legend>年表の表示</legend>
+        <label class="control">表示間隔
+          <select name="timelineStep"><option value="1">1年</option><option value="5" selected>5年</option><option value="10">10年</option><option value="50">50年</option></select>
+        </label>
         <div id="visit-timeline-fields"></div>
         <p class="hint">表示するカテゴリと重要度を選びます。各年代で件数を超えた出来事は「ほかの出来事」から開けます。</p>
       </fieldset>

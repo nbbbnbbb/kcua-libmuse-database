@@ -5,9 +5,12 @@ const firstBatchSize = 5;
 const batchSize = 16;
 const eventById = new Map(chronologyEvents.map((event) => [event.id, event]));
 const worksById = new Map();
+const carouselUpdates = new WeakMap();
+let galleryObserver;
 let sortedWorks, bounds, active, loading = false, scrollFrame = 0;
 let sections = [];
 let publishedEventSettings = defaultChronologySettings;
+let publishedStep = initialStep;
 let view = {step: initialStep};
 
 function startOfPeriod(year) {
@@ -22,27 +25,8 @@ function periodLabel(from, to) {
   return from === to ? `${from}年` : `${from}–${to}年`;
 }
 
-function visitorChronologySettings() {
-  const fields = $("#event-filter-fields");
-  const minimum = fields.querySelector('[name="eventMinimum"]');
-  return {
-    ...publishedEventSettings,
-    categories: [...fields.querySelectorAll('[name="eventCategory"]:checked')].map((input) => input.value),
-    minimumImportance: minimum ? Number(minimum.value) : publishedEventSettings.minimumImportance,
-  };
-}
-
-function setupVisitorEventFilters(settings) {
-  publishedEventSettings = settings;
-  const categories = visibleChronologyTracks(settings);
-  $("#event-filters").hidden = !categories.length;
-  $("#event-filter-fields").innerHTML = categories.length ?
-    chronologyFields({categories, minimum: settings.minimumImportance, full: false}) : "";
-}
-
 function readTimelineLocation() {
   const params = new URLSearchParams(location.hash.slice(1));
-  const step = Number(params.get("step"));
   const work = worksById.get(params.get("work"));
   const date = params.get("year");
   const linkedEvent = work ? null : eventById.get(Number(params.get("event")));
@@ -50,21 +34,12 @@ function readTimelineLocation() {
   const requested = /^\d{1,4}$/.test(date ?? "") ? Number(date) : undefined;
   const year = work ? work.firstYear : event ? event.year : date === "undated" ? null :
     requested === undefined ? linkedEvent?.year : Math.max(bounds.min, Math.min(bounds.max, requested));
-  view = {step: [1, 5, 10, 50].includes(step) ? step : initialStep, year, work, event};
-  $("#step").value = view.step;
-  if (work && !work.image) $("#images").checked = false;
-  if (event) {
-    const fields = $("#event-filter-fields");
-    fields.querySelector(`[name="eventCategory"][value="${event.track}"]`).checked = true;
-    const minimum = fields.querySelector('[name="eventMinimum"]');
-    minimum.value = Math.min(Number(minimum.value), event.importance);
-  }
+  view = {step: publishedStep, year, work, event};
 }
 
 function saveTimelineLocation(year) {
-  const params = new URLSearchParams({year: year ?? "undated"});
-  if (view.step !== initialStep) params.set("step", view.step);
-  history.replaceState(null, "", "#" + params);
+  const params = year === undefined ? new URLSearchParams() : new URLSearchParams({year: year ?? "undated"});
+  filters.save(params);
 }
 
 function groupTimeline(works, events, requestedYear = undefined) {
@@ -88,10 +63,10 @@ function groupTimeline(works, events, requestedYear = undefined) {
 }
 
 function makeGallery(works, label) {
+  const carousel = el("div", "", "timeline-carousel");
   const gallery = el("div", "", "timeline-gallery");
   gallery.setAttribute("role", "group");
   gallery.setAttribute("aria-label", `${label}（${nf.format(works.length)}点）`);
-  if (works.length > 2) gallery.tabIndex = 0;
   // Keep a work linked from the gallery visible in the first group of cards.
   const linked = view.work && works.indexOf(view.work);
   const ordered = linked > 0 ? [view.work, ...works.slice(0, linked), ...works.slice(linked + 1)] : works;
@@ -104,17 +79,62 @@ function makeGallery(works, label) {
     }
   }
   append(firstBatchSize);
-  if (gallery.childElementCount < ordered.length) {
-    gallery.addEventListener("scroll", () => {
-      if (gallery.childElementCount >= ordered.length) return;
-      const distanceToEnd = gallery.scrollWidth - gallery.clientWidth - gallery.scrollLeft;
-      if (distanceToEnd <= gallery.clientWidth / 2) append(batchSize);
-    }, {passive: true});
-    gallery.addEventListener("focusin", (event) => {
-      if (event.target === gallery.lastElementChild) append(batchSize);
-    });
+  const previous = el("button", "←", "timeline-slide previous-slide");
+  const next = el("button", "→", "timeline-slide next-slide");
+  previous.type = next.type = "button";
+  previous.setAttribute("aria-label", `${label}を1画面分左へ`);
+  next.setAttribute("aria-label", `${label}を1画面分右へ`);
+  carousel.append(previous, gallery, next);
+
+  const remaining = () => gallery.scrollWidth - gallery.clientWidth - gallery.scrollLeft;
+  const hasMore = () => gallery.childElementCount < ordered.length;
+  function update() {
+    const overflow = gallery.scrollWidth - gallery.clientWidth > 1;
+    previous.hidden = next.hidden = !overflow;
+    previous.disabled = gallery.scrollLeft <= 1;
+    next.disabled = remaining() <= 1 && !hasMore();
+    gallery.tabIndex = overflow ? 0 : -1;
   }
-  return gallery;
+  function slide(direction) {
+    if (direction > 0 && hasMore() && remaining() < gallery.clientWidth * 1.5) append(batchSize);
+    gallery.scrollBy({left: direction * gallery.clientWidth,
+      behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"});
+    update();
+  }
+  previous.addEventListener("click", () => slide(-1));
+  next.addEventListener("click", () => slide(1));
+  gallery.addEventListener("scroll", () => {
+    if (hasMore() && remaining() <= gallery.clientWidth / 2) append(batchSize);
+    update();
+  }, {passive: true});
+  gallery.addEventListener("focusin", event => {
+    if (hasMore() && event.target === gallery.lastElementChild) append(batchSize);
+  });
+  wireMiddleDrag(gallery);
+  carouselUpdates.set(gallery, update);
+  galleryObserver?.observe(gallery);
+  return carousel;
+}
+
+function wireMiddleDrag(gallery) {
+  let drag;
+  gallery.addEventListener("pointerdown", event => {
+    if (event.button !== 1 || gallery.scrollWidth <= gallery.clientWidth) return;
+    event.preventDefault();
+    gallery.setPointerCapture(event.pointerId);
+    drag = {id: event.pointerId, x: event.clientX, offset: gallery.scrollLeft};
+    gallery.classList.add("is-dragging");
+  });
+  gallery.addEventListener("pointermove", event => {
+    if (event.pointerId === drag?.id) gallery.scrollLeft = drag.offset + drag.x - event.clientX;
+  });
+  gallery.addEventListener("lostpointercapture", () => {
+    drag = undefined;
+    gallery.classList.remove("is-dragging");
+  });
+  gallery.addEventListener("auxclick", event => {
+    if (event.button === 1 && gallery.scrollWidth > gallery.clientWidth) event.preventDefault();
+  });
 }
 
 function makeEvents(events, from) {
@@ -216,10 +236,10 @@ function syncActive() {
   setActive(sections[Math.max(0, low - 1)]);
 }
 
-function jumpTo(item, target = item?.title) {
+function jumpTo(item, target = item?.title, focus = true) {
   if (!target) return;
   setActive(item);
-  target.focus({preventScroll: true});
+  if (focus) target.focus({preventScroll: true});
   target.scrollIntoView({block: "start"});
 }
 
@@ -237,10 +257,11 @@ function jumpToYear(year) {
 }
 
 function renderTimeline() {
-  const imagesOnly = $("#images").checked;
-  const settings = visitorChronologySettings();
-  const works = imagesOnly ? sortedWorks.filter((work) => work.image) : sortedWorks;
-  const events = chronologyEvents.filter((event) => showChronologyEvent(event, settings));
+  const works = filters.apply(sortedWorks);
+  if (view.work && !works.includes(view.work)) works.push(view.work);
+  $("#timeline-count").textContent = `作品 ${nf.format(works.length)}点`;
+  const events = chronologyEvents.filter(event => showChronologyEvent(event, publishedEventSettings));
+  galleryObserver.disconnect();
   sections = groupTimeline(works, events, view.year).map(renderSection);
   const buttons = document.createDocumentFragment();
   for (const item of sections) {
@@ -259,6 +280,7 @@ function renderTimeline() {
 }
 
 function restoreTimelineLocation() {
+  filters.restore();
   readTimelineLocation();
   renderTimeline();
   $("#jump-year").value = view.year ?? "";
@@ -273,17 +295,17 @@ function restoreTimelineLocation() {
 }
 
 function updateFilters() {
-  const year = active?.from;
-  const keepPosition = $("#timeline-axis").getBoundingClientRect().top <= $(".visit-header").getBoundingClientRect().bottom;
-  view = {step: Number($("#step").value), year: keepPosition ? year : undefined};
-  renderTimeline();
-  if (keepPosition && year !== undefined) {
-    jumpToYear(year);
-  } else if (view.step !== initialStep) {
-    history.replaceState(null, "", "#step=" + view.step);
-  } else {
-    history.replaceState(null, "", location.pathname + location.search);
+  if (!bounds) {
+    filters.save();
+    return;
   }
+  const year = active?.from;
+  const keepPosition = $("#timeline-axis").getBoundingClientRect().top <= $(".visit-header").getBoundingClientRect().bottom + 1;
+  view = {step: publishedStep, year: keepPosition ? year : undefined};
+  renderTimeline();
+  $("#jump-year").value = view.year ?? "";
+  saveTimelineLocation(view.year);
+  if (view.year !== undefined) jumpTo(sections.find(item => item.from === year), undefined, false);
 }
 
 async function initializeTimeline() {
@@ -294,7 +316,9 @@ async function initializeTimeline() {
   try {
     const preview = new URLSearchParams(location.search).get("preview") === "1";
     const [works, settings] = await Promise.all([loadVisitWorks(), loadVisitSettings({preview})]);
-    setupVisitorEventFilters(settings.timelineEvents);
+    publishedEventSettings = settings.timelineEvents;
+    publishedStep = settings.timelineStep;
+    filters.setTags(works);
     const years = chronologyEvents.map((event) => event.year);
     bounds = {min: Math.min(...years), max: Math.max(...years)};
     for (const work of works) {
@@ -321,6 +345,10 @@ async function initializeTimeline() {
   }
 }
 
+const filters = wireVisitFilters({onChange: updateFilters});
+galleryObserver = new ResizeObserver(entries => {
+  for (const entry of entries) carouselUpdates.get(entry.target)();
+});
 $("#previous").addEventListener("click", () => jumpToYear(sections[sections.indexOf(active) - 1].from));
 $("#next").addEventListener("click", () => jumpToYear(sections[sections.indexOf(active) + 1].from));
 $("#year-jump").addEventListener("submit", (event) => {
@@ -328,9 +356,6 @@ $("#year-jump").addEventListener("submit", (event) => {
   jumpToYear($("#jump-year").valueAsNumber);
 });
 $("#undated").addEventListener("click", () => jumpToYear(null));
-$("#step").addEventListener("change", updateFilters);
-$("#images").addEventListener("change", updateFilters);
-$("#event-filter-fields").addEventListener("change", updateFilters);
 $("#retry").addEventListener("click", initializeTimeline);
 window.addEventListener("scroll", () => {
   if (sections.length && !scrollFrame) scrollFrame = requestAnimationFrame(syncActive);

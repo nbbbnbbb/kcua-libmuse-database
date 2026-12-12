@@ -60,7 +60,7 @@ function imageURL(raw){
 }
 function prepare(row){
   const kinds=[...new Set((Array.isArray(row.scopes)?row.scopes:[]).map((k)=>scopeGroups[k]).filter(Boolean))];
-  const tags=new Set((Array.isArray(row.catalog_tags)?row.catalog_tags:[]).map(canon));
+  const tags=new Map((Array.isArray(row.catalog_tags)?row.catalog_tags:[]).filter(canon).map((tag)=>[canon(tag),tag]));
   const title=label(row.title,"名称の記載なし"), artist=label(row.artist,"作者の記載なし");
   const date=label(row.date_label,"制作年不詳");
   const ratio=Number(row.width)/Number(row.height);
@@ -70,10 +70,47 @@ function prepare(row){
     ratio:Number.isFinite(ratio)&&ratio>0 ? ratio : null,size:label(row.size_label,""),
     image_bounds:row.image_bounds,pixels:row.pixels,
     firstYear:dated?row.first_year:null,lastYear:dated?row.last_year:null,
-    search:canon([title,artist,row.id,date,...kinds,...tags].join(" "))};
+    search:canon([title,artist,row.id,date,...kinds,...tags.values()].join(" "))};
 }
 function artworkRatio(work){
   return Math.max(.05,Math.min(50,work.ratio??1.25));
+}
+
+function galleryRows(items,width,{gap,density}){
+  const target=Math.min(242,Math.max(105,width*.185))*100/density;
+  const out=[];
+  let row=[], total=0;
+  const fitted=(sum,count)=>(width-gap*(count-1))/sum;
+  for(const work of items){
+    const ratio=artworkRatio(work);
+    if(row.length){
+      const current=fitted(total,row.length), next=fitted(total+ratio,row.length+1);
+      if(next<target&&current<=target*1.42&&current-target<target-next){
+        out.push({row,height:Math.max(18,current)});row=[];total=0;
+      }
+    }
+    row.push(work);total+=ratio;
+    const height=fitted(total,row.length);
+    if(height<=target){
+      out.push({row,height:Math.max(18,height)});row=[];total=0;
+    }
+  }
+  if(row.length)out.push({row,height:target});
+  return out;
+}
+
+async function loadVisitChecklist(){
+  const checklist=await json(new URL("./exhibition-2026-keichouen-phase-1.json",location.href));
+  return checklist.works;
+}
+
+function indexVisitChecklist(entries){
+  const result=new Map();
+  for(const entry of entries){
+    if(!result.has(entry.id))result.set(entry.id,[]);
+    result.get(entry.id).push(entry);
+  }
+  return result;
 }
 function imageInto(node,work,eager,trim=true){
   if(!work.image){node.append(el("span","画像はありません"));return;}
@@ -102,17 +139,29 @@ function imageInto(node,work,eager,trim=true){
   node.append(frame||img);
   return img;
 }
-function tile(work,{clone=false,trim=true,showDate=false,onOpen=details}={}){
+function tile(work,{clone=false,trim=true,showDate=false,showArtist=false,markExhibit=true,onOpen=details}={}){
   const button=el("button","","tile"+(work.image?"":" no-image")), media=el("span","","media");
   button.type="button";
-  button.setAttribute("aria-label",[work.title,work.artist,...(showDate?[work.date]:[])].join("｜"));
+  const featured=markExhibit&&work.phaseOne?.length>0;
+  button.classList.toggle("phase-one-tile",featured);
+  button.setAttribute("aria-label",[work.title,work.artist,showDate&&work.date,featured&&"第1期出品"].filter(Boolean).join("｜"));
   button.dataset.work=work.id;
   button.style.setProperty("--aspect",artworkRatio(work));
   if(clone){button.tabIndex=-1;button.setAttribute("aria-hidden","true");}
   imageInto(media,work,false,trim);
   const info=el("span","","tile-caption");
   info.append(el("span",work.title,"tile-title"));
+  if(showArtist||!work.image)info.append(el("span",work.artist,"tile-date"));
   if(showDate)info.append(el("span",work.date,"tile-date"));
+  if(work.tags?.size){
+    const tags=el("span",[...work.tags.values()].slice(0,2).join(" ・ "),"tile-tags");
+    if(showDate)info.append(tags);
+    else{
+      button.classList.add("has-tags");
+      button.append(tags);
+    }
+  }
+  if(featured)button.append(el("span","第1期出品","phase-one-badge"));
   button.append(media,info);
   button.addEventListener("click",()=>onOpen(work));
   return button;
@@ -121,6 +170,12 @@ function details(work,relatedLink,trim=true){
   const host=$("#detail-body"), title=el("h2",work.title), media=el("div","","detail-media"), info=el("dl");
   title.id="work-title";imageInto(media,work,true,trim);
   const fields=[["作家",work.artist],["制作年",work.date],["寸法",work.size],["資料番号",work.id],["資料の種類",work.kinds.join("・")]];
+  if(work.tags?.size)fields.push(["目録タグ",[...work.tags.values()].join("、")]);
+  if(work.phaseOne?.length){
+    const walls=new Set(work.phaseOne.map(({wall})=>wall));
+    const forms=new Set(work.phaseOne.map(({form})=>form).filter(Boolean));
+    fields.push(["第1期の展示場所",[...walls].join("、")],["展示形態",[...forms].join("、")]);
+  }
   if(work.credit)fields.push(["画像クレジット",work.credit]);
   for(const [key,value] of fields)if(value)info.append(el("dt",key),el("dd",value));
   host.replaceChildren(title,media,info);
@@ -128,8 +183,12 @@ function details(work,relatedLink,trim=true){
   $("#detail").showModal();
 }
 
-function loadVisitWorks() {
-  return catalog().then((rows)=>rows.map(prepare).filter((work)=>/^\d{1,20}$/.test(work.id)));
+async function loadVisitWorks(checklist=loadVisitChecklist()) {
+  const [rows,entries]=await Promise.all([catalog(),checklist]);
+  const exhibit=indexVisitChecklist(entries);
+  return rows.map(prepare).filter((work)=>/^\d{1,20}$/.test(work.id)).map((work)=>({
+    ...work,phaseOne:exhibit.get(work.id),
+  }));
 }
 
 function wireVisitDialog() {

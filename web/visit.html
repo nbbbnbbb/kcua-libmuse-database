@@ -8,12 +8,13 @@
   <title>絵を見る｜画の時代、絵の呼吸</title>
   <link rel="icon" type="image/png" sizes="32x32" href="./favicon.png">
   <link rel="stylesheet" href="./artwork-crop.css?v=1">
-  <link rel="stylesheet" href="./visit.css?v=wide-layout-1">
+  <link rel="stylesheet" href="./visit.css?v=visit-filters-1">
   <script src="./chronology-settings.js?v=1" defer></script>
-  <script src="./visit-config.js?v=timeline-events-1" defer></script>
+  <script src="./visit-config.js?v=visit-filters-1" defer></script>
   <script src="./artwork-crop.js?v=1" defer></script>
-  <script src="./visit-shared.js?v=wide-layout-1" defer></script>
-  <script src="./visit.js?v=wide-layout-1" defer></script>
+  <script src="./visit-shared.js?v=visit-filters-1" defer></script>
+  <script src="./visit-filters.js?v=1" defer></script>
+  <script src="./visit.js?v=visit-filters-1" defer></script>
   <script src="./visit-idle-reload.js?v=1" defer></script>
 </head>
 <body>
@@ -21,11 +22,12 @@
     <div class="mast shell">
       <div class="identity"><span class="mark" aria-hidden="true"></span><p class="eyebrow">景聴園 <span>画の時代、絵の呼吸</span></p></div>
       <nav class="visit-views" aria-label="作品の見方">
-        <a href="./visit.html" aria-current="page">絵を見る</a>
         <a href="./visit-timeline.html">年表で見る</a>
+        <a href="./visit.html" aria-current="page">絵を見る</a>
         <a href="./visit-exhibition.html">第1期の出品作品</a>
       </nav>
     </div>
+    <div id="visit-filters" class="shell"></div>
   </header>
   <main class="shell">
     <section class="heading" aria-labelledby="page-title">
@@ -44,24 +46,8 @@
       </figure>
     </section>
     <nav class="gallery-controls" aria-label="ギャラリーの表示">
-      <div class="chips" id="motifs" aria-label="モチーフで探す">
-        <button type="button" data-tag="" aria-pressed="true">すべて</button>
-        <button type="button" data-tag="動物" aria-pressed="false">動物</button>
-        <button type="button" data-tag="人物" aria-pressed="false">人物</button>
-        <button type="button" data-tag="風景" aria-pressed="false">風景</button>
-        <button type="button" data-tag="植物" aria-pressed="false">植物</button>
-      </div>
-      <div class="gallery-actions"><button type="button" id="full-screen" hidden>全画面</button><button type="button" id="motion" aria-pressed="false" hidden>流れを止める</button><button type="button" id="open-finder" class="finder-toggle" aria-expanded="false" aria-controls="finder-panel">検索・絞り込み <span aria-hidden="true">＋</span></button></div>
+      <div class="gallery-actions"><button type="button" id="full-screen" hidden>全画面</button><button type="button" id="motion" aria-pressed="false" hidden>流れを止める</button></div>
     </nav>
-    <section id="finder-panel" class="finder" aria-label="資料を探す" hidden>
-      <form id="finder">
-        <label for="q">作品名・作家名・資料番号</label>
-        <div class="search"><input type="search" id="q" maxlength="120" placeholder="例：牛、雪舟、屏風" enterkeyhint="search"><button type="submit">探す</button></div>
-        <div class="filters"><label>資料の種類<select id="group">
-          <option value="">すべて</option><option value="絵手本">絵手本</option><option value="模本">模本</option><option value="卒業制作">卒業制作</option>
-        </select></label><label class="image-filter"><input id="images" type="checkbox" checked>画像のある資料のみ</label><button class="text-button" id="clear-filters" type="button">条件を戻す</button></div>
-      </form>
-    </section>
     <p id="status" class="result-status" role="status" aria-live="polite">資料を読み込んでいます…</p>
     <button type="button" id="retry" hidden>読み込み直す</button>
     <div id="results" class="results" aria-label="作品ギャラリー"></div>

@@ -1,7 +1,5 @@
 "use strict";
 
-const motifs=["動物","人物","風景","植物"];
-const groups=["絵手本","模本","卒業制作"];
 const pageSize=30;
 const featuredIds=new Map([
   "201880001000","112100001000","114240001000","137620165000","116030001000",
@@ -10,39 +8,13 @@ const featuredIds=new Map([
   "138640001000","114270001000","130011960100","204470001000","201500001000",
   "132410001000","112150001000","138650002000","200390001000","122790001000",
 ].map((id,i)=>[id,i]));
-const defaultVisit={motion:true,speed:18,variation:35,hover:true,zoom:112,gap:5,density:100,trim:true,direction:"mixed"};
 const reducedMotion=matchMedia("(prefers-reduced-motion: reduce)");
-let settings=defaultVisit, playing=false, userMotion=false, layoutWidth=0, layoutFrame=0;
-const selected=new Set();
+let settings=visitDefaultSettings, playing=false, userMotion=false, layoutWidth=0, layoutFrame=0;
 let works=[], filtered=[], displayCount=pageSize, loaded=false, loadInFlight=false;
-
-function galleryFilter(items, query, kind, imagesOnly, tags){
-  const terms=canon(query).split(/\s+/).filter(Boolean);
-  return items.filter((work)=>(!kind||work.kinds.includes(kind))&&(!imagesOnly||work.image)&&
-    terms.every((term)=>work.search.includes(term))&&Array.from(tags).every((tag)=>work.tags.has(tag)));
-}
-function galleryRows(items,width){
-  const gap=settings.gap, target=Math.min(242,Math.max(105,width*.185))*100/settings.density;
-  const out=[];
-  let row=[], total=0;
-  const fitted=(sum,count)=>(width-gap*(count-1))/sum;
-  for(const work of items){
-    const ratio=artworkRatio(work);
-    if(row.length){
-      const current=fitted(total,row.length), next=fitted(total+ratio,row.length+1);
-      if(next<target&&current<=target*1.42&&current-target<target-next){
-        out.push({row,height:Math.max(18,current)});row=[];total=0;
-      }
-    }
-    row.push(work);total+=ratio;
-    const height=fitted(total,row.length);
-    if(height<=target){
-      out.push({row,height:Math.max(18,height)});row=[];total=0;
-    }
-  }
-  if(row.length)out.push({row,height:target});
-  return out;
-}
+const filters=wireVisitFilters({onChange(){
+  filters.save(new URLSearchParams());
+  render();
+}});
 function motionState(){
   const button=$("#motion");
   const active=playing;
@@ -60,7 +32,7 @@ function rebuildGallery(){
   result.style.setProperty("--zoom",settings.zoom/100);
   result.classList.toggle("allow-zoom",settings.hover);
   const buffer=document.createDocumentFragment();
-  for(const [i,{row,height}] of galleryRows(filtered.slice(0,displayCount),width).entries()){
+  for(const [i,{row,height}] of galleryRows(filtered.slice(0,displayCount),width,settings).entries()){
     const lane=el("div","","gallery-row"), track=el("div","","gallery-track");
     const tileSizes=row.map(work=>Math.min(width,artworkRatio(work)*height));
     const dist=tileSizes.reduce((n,size)=>n+size+settings.gap,0);
@@ -98,25 +70,6 @@ function openGalleryWork(work){
   link.href="./visit-timeline.html#"+params;
   details(work,link,settings.trim);
 }
-function shareState(){
-  const state=new URLSearchParams();
-  const q=$("#q").value.trim();
-  if(q)state.set("q",q);
-  if($("#group").value)state.set("group",$("#group").value);
-  if(!$("#images").checked)state.set("images","0");
-  for(const tag of selected)state.append("tag",tag);
-  const query=state.toString();
-  const hash=query?"#"+query:"";
-  if(location.hash!==hash)history.replaceState(null,"",location.pathname+location.search+hash);
-}
-function restore(){
-  const state=new URLSearchParams(location.hash.slice(1));
-  $("#q").value=(state.get("q")||"").slice(0,120);
-  $("#group").value=groups.includes(state.get("group"))?state.get("group"):"";
-  $("#images").checked=state.get("images")!=="0";
-  selected.clear();
-  for(const tag of state.getAll("tag"))if(motifs.includes(tag))selected.add(tag);
-}
 function openLinkedWork(){
   const id=new URLSearchParams(location.hash.slice(1)).get("work");
   const work=id&&works.find((item)=>item.id===id);
@@ -128,12 +81,10 @@ function showExhibitCover(){
   const image=imageInto(cover.querySelector(".exhibit-cover-image"),work,true,settings.trim);
   image.addEventListener("load",()=>{cover.hidden=false;},{once:true});
 }
-function render(reset=true,updateURL=true){
-  if(updateURL)shareState();
-  for(const b of document.querySelectorAll("[data-tag]"))b.setAttribute("aria-pressed",b.dataset.tag?selected.has(b.dataset.tag):selected.size===0);
+function render(reset=true){
   if(!loaded)return;
   if(reset){
-    filtered=galleryFilter(works,$("#q").value,$("#group").value,$("#images").checked,selected);
+    filtered=filters.apply(works);
     displayCount=pageSize;
   }
   const count=Math.min(displayCount,filtered.length);
@@ -154,7 +105,8 @@ async function initialize(){
   try{
     works=(await loadVisitWorks())
       .sort((a,b)=>(featuredIds.get(a.id)??999)-(featuredIds.get(b.id)??999));
-    loaded=true;render(true,false);
+    filters.setTags(works);
+    loaded=true;render();
     showExhibitCover();
     openLinkedWork();
   }catch{
@@ -162,28 +114,13 @@ async function initialize(){
     $("#retry").hidden=false;
   }finally{loadInFlight=false;}
 }
-$("#finder").addEventListener("submit",e=>{e.preventDefault();render();});
-$("#motifs").addEventListener("click",e=>{
-  const button=e.target.closest("[data-tag]");
-  if(!button)return;
-  const tag=button.dataset.tag;
-  if(!tag)selected.clear();
-  else if(selected.has(tag))selected.delete(tag);
-  else {selected.clear();selected.add(tag);}
-  render();
-});
-for(const field of ["#group","#images"])$(field).addEventListener("change",()=>render());
-$("#q").addEventListener("search",()=>render());
-$("#clear-filters").addEventListener("click",()=>{
-  $("#finder").reset();selected.clear();render();$("#q").focus();
-});
-$("#more").addEventListener("click",()=>{displayCount+=pageSize;render(false,false);});
+$("#more").addEventListener("click",()=>{displayCount+=pageSize;render(false);});
 $("#retry").addEventListener("click",initialize);
 wireVisitDialog();
 $("#detail").addEventListener("close",()=>{
-  if(new URLSearchParams(location.hash.slice(1)).has("work"))shareState();
+  if(new URLSearchParams(location.hash.slice(1)).has("work"))filters.save(new URLSearchParams());
 });
-window.addEventListener("hashchange",()=>{restore();render(true,false);openLinkedWork();});
+window.addEventListener("hashchange",()=>{filters.restore();render();openLinkedWork();});
 const full=$("#full-screen");
 if(document.fullscreenEnabled&&document.documentElement.requestFullscreen){
   full.hidden=false;
@@ -193,26 +130,13 @@ if(document.fullscreenEnabled&&document.documentElement.requestFullscreen){
   });
   document.addEventListener("fullscreenchange",()=>{full.textContent=document.fullscreenElement?"全画面を閉じる":"全画面";});
 }
-$("#open-finder").addEventListener("click",()=>{
-  const panel=$("#finder-panel"), button=$("#open-finder");
-  panel.hidden=!panel.hidden;button.setAttribute("aria-expanded",String(!panel.hidden));
-  if(!panel.hidden)$("#q").focus();
-});
 $("#motion").addEventListener("click",()=>{userMotion=true;playing=!playing;motionState();});
 reducedMotion.addEventListener?.("change",()=>{if(!userMotion){playing=settings.motion&&!reducedMotion.matches;motionState();}});
 new ResizeObserver(()=>{
   if(!loaded||Math.floor($("#results").clientWidth)===layoutWidth)return;
   cancelAnimationFrame(layoutFrame);layoutFrame=requestAnimationFrame(rebuildGallery);
 }).observe($("#results"));
-const state=new URLSearchParams(location.hash.slice(1));
-if(state.has("q")||state.has("group")||state.get("images")==="0"){
-  $("#finder-panel").hidden=false;$("#open-finder").setAttribute("aria-expanded","true");
-}
-restore();render(true,false);
-const settingsReady=typeof loadVisitSettings==="function"
-  ? loadVisitSettings({preview:new URLSearchParams(location.search).get("preview")==="1"})
-  : Promise.resolve(defaultVisit);
-Promise.resolve(settingsReady).catch(()=>defaultVisit).then(value=>{
-  settings={...defaultVisit,...value};if(!userMotion)playing=settings.motion&&!reducedMotion.matches;motionState();
+loadVisitSettings({preview:new URLSearchParams(location.search).get("preview")==="1"}).then(value=>{
+  settings=value;if(!userMotion)playing=settings.motion&&!reducedMotion.matches;motionState();
   initialize();
 });
