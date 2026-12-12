@@ -2,6 +2,20 @@ import {neon} from "@neondatabase/serverless";
 import {authorizeGalleryAdmin} from "./gallery-defaults.js";
 
 const publicOrigin = "https://nbbbnbbb.github.io";
+const timelineEventCategories = ["university", "kyotoArt", "nihonga", "art", "society"];
+
+function normalizeTimelineEvents(value) {
+  if (!value || typeof value.enabled !== "boolean" ||
+      !Array.isArray(value.categories) || value.categories.length > timelineEventCategories.length ||
+      !value.categories.every((category) => timelineEventCategories.includes(category)) ||
+      ![1, 2, 3].includes(value.minimumImportance) || ![1, 2, 3, 4].includes(value.previewCount)) return null;
+  return {
+    enabled: value.enabled,
+    categories: timelineEventCategories.filter((category) => value.categories.includes(category)),
+    minimumImportance: value.minimumImportance,
+    previewCount: value.previewCount,
+  };
+}
 export function normalizeVisitSettings(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const {motion,speed,variation,direction="mixed",hover,zoom,gap,density,trim}=value;
@@ -9,7 +23,10 @@ export function normalizeVisitSettings(value) {
   if ([motion,hover,trim].some(x=>typeof x!=="boolean") ||
       !ints.every(([x,min,max])=>Number.isInteger(x)&&x>=min&&x<=max) ||
       !["mixed","alternating","left","right"].includes(direction)) return null;
-  return {motion,speed,variation,direction,hover,zoom,gap,density,trim};
+  const settings = {motion,speed,variation,direction,hover,zoom,gap,density,trim};
+  if (value.timelineEvents === undefined) return settings;
+  const timelineEvents = normalizeTimelineEvents(value.timelineEvents);
+  return timelineEvents ? {...settings, timelineEvents} : null;
 }
 
 export function visitSettingsAPI(connect=neon, env=process.env) {
@@ -45,7 +62,7 @@ export function visitSettingsAPI(connect=neon, env=process.env) {
         const [row]=await sql`SELECT settings, revision FROM visit_public_settings WHERE id = 1`;
         const settings=normalizeVisitSettings(row?.settings);
         if(row&&!settings)return respond({error:"保存された設定の形式を確認できませんでした。"},503);
-        return respond({version:1,settings,revision:row?.revision??0,adminAvailable});
+        return respond({version:1,settings,revision:row?.revision??0,adminAvailable,timelineEventsAvailable:true});
       }
       if(request.headers.get("content-type")?.split(";")[0].trim().toLowerCase()!=="application/json")
         return respond({error:"設定はJSONで送信してください。"},415);
@@ -62,10 +79,10 @@ export function visitSettingsAPI(connect=neon, env=process.env) {
         await sql`INSERT INTO visit_public_settings (id, settings, revision)
           VALUES (1, ${JSON.stringify(settings)}::jsonb, 1)
           ON CONFLICT (id) DO NOTHING RETURNING revision` :
-        await sql`UPDATE visit_public_settings SET settings = ${JSON.stringify(settings)}::jsonb,
-          revision = revision + 1 WHERE id = 1 AND revision = ${previous} RETURNING revision`;
+        await sql`UPDATE visit_public_settings SET settings = settings || ${JSON.stringify(settings)}::jsonb,
+          revision = revision + 1 WHERE id = 1 AND revision = ${previous} RETURNING settings, revision`;
       if(!row)return respond({error:"別の設定が先に保存されました。再読み込みして内容をご確認ください。"},409);
-      return respond({version:1,settings,revision:row.revision});
+      return respond({version:1,settings:normalizeVisitSettings(row.settings) ?? settings,revision:row.revision});
     } catch(error){
       console.error("Visit settings unavailable",error?.code??error?.name);
       return respond({error:"公開用の設定を利用できませんでした。"},503);

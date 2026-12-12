@@ -3,11 +3,11 @@
 const initialStep = 5;
 const previewSize = 4;
 const batchSize = 16;
-const trackInputs = [...document.querySelectorAll("[name=track]")];
 const eventById = new Map(chronologyEvents.map((event) => [event.id, event]));
 const worksById = new Map();
 let sortedWorks, bounds, active, loading = false, scrollFrame = 0;
 let sections = [];
+let publishedEventSettings = defaultChronologySettings;
 let view = {step: initialStep};
 
 function startOfPeriod(year) {
@@ -22,25 +22,48 @@ function periodLabel(from, to) {
   return from === to ? `${from}年` : `${from}–${to}年`;
 }
 
+function visitorChronologySettings() {
+  const fields = $("#event-filter-fields");
+  const minimum = fields.querySelector('[name="eventMinimum"]');
+  return {
+    ...publishedEventSettings,
+    categories: [...fields.querySelectorAll('[name="eventCategory"]:checked')].map((input) => input.value),
+    minimumImportance: minimum ? Number(minimum.value) : publishedEventSettings.minimumImportance,
+  };
+}
+
+function setupVisitorEventFilters(settings) {
+  publishedEventSettings = settings;
+  const categories = visibleChronologyTracks(settings);
+  $("#event-filters").hidden = !categories.length;
+  $("#event-filter-fields").innerHTML = categories.length ?
+    chronologyFields({categories, minimum: settings.minimumImportance, full: false}) : "";
+}
+
 function readTimelineLocation() {
   const params = new URLSearchParams(location.hash.slice(1));
   const step = Number(params.get("step"));
   const work = worksById.get(params.get("work"));
   const date = params.get("year");
-  const event = work ? null : eventById.get(Number(params.get("event")));
+  const linkedEvent = work ? null : eventById.get(Number(params.get("event")));
+  const event = linkedEvent && showChronologyEvent(linkedEvent, publishedEventSettings) ? linkedEvent : null;
   const requested = /^\d{1,4}$/.test(date ?? "") ? Number(date) : undefined;
   const year = work ? work.firstYear : event ? event.year : date === "undated" ? null :
-    requested === undefined ? undefined : Math.max(bounds.min, Math.min(bounds.max, requested));
+    requested === undefined ? linkedEvent?.year : Math.max(bounds.min, Math.min(bounds.max, requested));
   view = {step: [1, 5, 10, 50].includes(step) ? step : initialStep, year, work, event};
   $("#step").value = view.step;
   if (work && !work.image) $("#images").checked = false;
-  if (event) trackInputs.find((input) => input.value === event.track).checked = true;
+  if (event) {
+    const fields = $("#event-filter-fields");
+    fields.querySelector(`[name="eventCategory"][value="${event.track}"]`).checked = true;
+    const minimum = fields.querySelector('[name="eventMinimum"]');
+    minimum.value = Math.min(Number(minimum.value), event.importance);
+  }
 }
 
-function saveTimelineLocation(year, event) {
+function saveTimelineLocation(year) {
   const params = new URLSearchParams({year: year ?? "undated"});
   if (view.step !== initialStep) params.set("step", view.step);
-  if (event) params.set("event", event.id);
   history.replaceState(null, "", "#" + params);
 }
 
@@ -96,6 +119,17 @@ function makeEvents(events, from) {
   const title = el("h3", "同時代の出来事");
   title.id = `events-${from}`;
   aside.setAttribute("aria-labelledby", title.id);
+  const [featured, remaining] = chronologyPreview(events, publishedEventSettings.previewCount, view.event?.id);
+  aside.append(title, eventList(featured));
+  if (remaining.length) {
+    const more = el("details", "", "timeline-event-overflow");
+    more.append(el("summary", `ほかの出来事（${nf.format(remaining.length)}件）`), eventList(remaining));
+    aside.append(more);
+  }
+  return aside;
+}
+
+function eventList(events) {
   const list = el("ul", "", "timeline-events");
   for (const event of events) {
     const entry = el("li", "", "timeline-event");
@@ -103,7 +137,8 @@ function makeEvents(events, from) {
     detail.id = `event-${event.id}`;
     detail.open = view.event === event;
     const summary = el("summary", "", "event-button");
-    summary.append(el("span", `${event.year}年 ・ ${chronologyTracks[event.track]}`, "event-year"), el("strong", event.title));
+    summary.append(el("span", `${event.year}年 ・ ${chronologyTracks[event.track]} ・ ${chronologyImportance[event.importance]}`, "event-year"),
+      el("strong", event.title));
     const body = el("div", "", "event-detail");
     const [source, url] = chronologySources[event.source];
     const link = el("a", source);
@@ -113,8 +148,7 @@ function makeEvents(events, from) {
     entry.append(detail);
     list.append(entry);
   }
-  aside.append(title, list);
-  return aside;
+  return list;
 }
 
 function renderSection(period) {
@@ -200,9 +234,9 @@ function jumpToYear(year) {
 
 function renderTimeline() {
   const imagesOnly = $("#images").checked;
-  const tracks = new Set(trackInputs.filter((input) => input.checked).map((input) => input.value));
+  const settings = visitorChronologySettings();
   const works = imagesOnly ? sortedWorks.filter((work) => work.image) : sortedWorks;
-  const events = chronologyEvents.filter((event) => tracks.has(event.track));
+  const events = chronologyEvents.filter((event) => showChronologyEvent(event, settings));
   sections = groupTimeline(works, events, view.year).map(renderSection);
   const buttons = document.createDocumentFragment();
   for (const item of sections) {
@@ -228,7 +262,7 @@ function restoreTimelineLocation() {
   const from = view.year === null ? null : startOfPeriod(view.year);
   const item = sections.find((entry) => entry.from === from);
   const target = view.work ? item.section.querySelector(".highlighted") :
-    view.event ? item.section.querySelector(`#event-${view.event.id} summary`) : item.title;
+    view.event ? item.section.querySelector(`#event-${view.event.id} summary`) ?? item.title : item.title;
   requestAnimationFrame(() => {
     if (target?.isConnected) jumpTo(item, target);
   });
@@ -254,7 +288,9 @@ async function initializeTimeline() {
   $("#retry").hidden = true;
   $("#load-status").textContent = "資料を読み込んでいます…";
   try {
-    const works = await loadVisitWorks();
+    const preview = new URLSearchParams(location.search).get("preview") === "1";
+    const [works, settings] = await Promise.all([loadVisitWorks(), loadVisitSettings({preview})]);
+    setupVisitorEventFilters(settings.timelineEvents);
     const years = chronologyEvents.map((event) => event.year);
     bounds = {min: Math.min(...years), max: Math.max(...years)};
     for (const work of works) {
@@ -290,7 +326,7 @@ $("#year-jump").addEventListener("submit", (event) => {
 $("#undated").addEventListener("click", () => jumpToYear(null));
 $("#step").addEventListener("change", updateFilters);
 $("#images").addEventListener("change", updateFilters);
-for (const input of trackInputs) input.addEventListener("change", updateFilters);
+$("#event-filter-fields").addEventListener("change", updateFilters);
 $("#retry").addEventListener("click", initializeTimeline);
 window.addEventListener("scroll", () => {
   if (sections.length && !scrollFrame) scrollFrame = requestAnimationFrame(syncActive);

@@ -9,10 +9,11 @@
   <title>収蔵品一覧ー資料館データベース</title>
   <link rel="icon" type="image/png" sizes="32x32" href="./favicon.png">
   <link rel="stylesheet" href="./artwork-crop.css?v=1">
-  <link rel="stylesheet" href="./style.css?v=crop-1">
+  <link rel="stylesheet" href="./style.css?v=timeline-events-1">
   <link rel="stylesheet" href="./exhibition.css?v=manual-materials-1">
-  <script src="./chronology.js?v=timeline-1" defer></script>
-  <script src="./timeline.js?v=timeline-1" defer></script>
+  <script src="./chronology-settings.js?v=1" defer></script>
+  <script src="./chronology.js?v=timeline-events-1" defer></script>
+  <script src="./timeline.js?v=timeline-events-1" defer></script>
   <script src="./network.js" defer></script>
   <script src="./gallery-display.js?v=crop-1" defer></script>
   <script src="./gallery-defaults-cloud.js" defer></script>
@@ -23,7 +24,7 @@
   <script src="./exhibition-history.js?v=crop-1" defer></script>
   <script src="./view-history.js" defer></script>
   <script src="./artwork-crop.js?v=1" defer></script>
-  <script src="./app.js?v=crop-1" defer></script>
+  <script src="./app.js?v=timeline-events-1" defer></script>
 </head>
 <body>
   <div class="shell">
@@ -390,6 +391,17 @@
       </div>
     </form>
   </dialog>
+  <dialog id="chronoSettingsDialog" class="chrono-settings-dialog" aria-labelledby="chronoSettingsTitle">
+    <form id="chronoSettingsForm">
+      <div class="dialog-top"><h2 id="chronoSettingsTitle">年表の出来事の設定</h2><button type="button" class="quiet" id="closeChronoSettings">キャンセル</button></div>
+      <div id="chronoSettingsFields" class="chrono-settings-fields"></div>
+      <div class="gallery-settings-actions">
+        <button type="button" id="resetChronoSettings" class="quiet">初期値に戻す</button>
+        <button type="submit" class="primary">設定を保存</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="gallerySettingsDialog" class="gallery-settings-dialog" aria-labelledby="gallerySettingsTitle">
     <form id="galleryDisplayForm">
       <input type="hidden" name="showActions">

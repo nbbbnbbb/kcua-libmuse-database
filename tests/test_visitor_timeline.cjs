@@ -3,11 +3,14 @@ const {readFileSync} = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
+const web = (name) => readFileSync(path.join(__dirname, "..", "web", name), "utf8");
+const eventSettings = web("chronology-settings.js");
+const events = web("chronology.js");
 
 test("visitor timeline lays out every occupied period in chronological order and lists broad dates once", () => {
-  const source = readFileSync(path.join(__dirname, "..", "web", "visit-timeline.js"), "utf8");
+  const source = web("visit-timeline.js");
   const definitions = source.slice(0, source.indexOf('$("#previous").addEventListener'));
-  const result = vm.runInNewContext(definitions + `
+  const result = vm.runInNewContext(eventSettings + definitions + `
     bounds = {min: 1201, max: 2024};
     const entries = groupTimeline([
       {id: "late", firstYear: 1912, lastYear: 1912},
@@ -27,4 +30,71 @@ test("visitor timeline lays out every occupied period in chronological order and
     [1910, ["late"], [], []],
     [null, ["missing"], [], []],
   ]);
+});
+
+test("chronology keeps old event links and assigns every event a valid category, importance and source", () => {
+  const verify = vm.runInNewContext(eventSettings + events + `
+    JSON.stringify({
+      count: chronologyEvents.length,
+      unique: new Set(chronologyEvents.map((event) => event.id)).size,
+      linked: chronologyEvents.find((event) => event.id === 18).title,
+      valid: chronologyEvents.every((event, index) =>
+        (!index || chronologyEvents[index - 1].year <= event.year) &&
+        Object.hasOwn(chronologyTracks, event.track) && Object.hasOwn(chronologyImportance, event.importance) &&
+        chronologySources[event.source]?.[1].startsWith("https://")),
+    });
+  `);
+  const {count, unique, linked, valid} = JSON.parse(verify);
+  assert.ok(count >= 90);
+  assert.equal(unique, count);
+  assert.equal(linked, "国画創作協会が結成");
+  assert.equal(valid, true);
+});
+
+test("chronology settings filter events and prioritize major or linked events in the preview", () => {
+  const result = vm.runInNewContext(eventSettings + `
+    const settings = normalizeChronologySettings({
+      enabled: true, categories: ["kyotoArt"], minimumImportance: 2, previewCount: 1,
+    });
+    const entries = [
+      {id: 1, importance: 2, track: "kyotoArt"},
+      {id: 2, importance: 1, track: "kyotoArt"},
+      {id: 3, importance: 3, track: "kyotoArt"},
+      {id: 4, importance: 3, track: "nihonga"},
+    ];
+    const visible = entries.filter((event) => showChronologyEvent(event, settings));
+    const ids = (groups) => groups.map((group) => group.map((event) => event.id));
+    JSON.stringify({
+      preview: ids(chronologyPreview(visible, settings.previewCount)),
+      linked: ids(chronologyPreview(visible, settings.previewCount, 1)),
+      hidden: visibleChronologyTracks({...settings, enabled: false}),
+      invalid: normalizeChronologySettings({...settings, previewCount: 99}),
+    });
+  `);
+  assert.deepEqual(JSON.parse(result), {preview: [[3], [1]], linked: [[1], [3]], hidden: [], invalid: null});
+});
+
+test("visitor settings support legacy saved records and agree with the API validator", () => {
+  const server = readFileSync(path.join(__dirname, "..", "server", "api", "visit-settings.js"), "utf8");
+  // The pure validation functions below need no database packages or credentials.
+  const definitions = server.slice(server.indexOf("const publicOrigin"), server.indexOf("export function visitSettingsAPI"))
+    .replace("export function", "function");
+  const normalizeServer = vm.runInNewContext(definitions + "\nnormalizeVisitSettings");
+  const normalizeBrowser = vm.runInNewContext(eventSettings + web("visit-config.js") + "\nnormalizeVisitSettings");
+  const plain = (value) => JSON.parse(JSON.stringify(value));
+  const bundled = JSON.parse(web("visit-config.json")).settings;
+  const {timelineEvents, ...legacy} = bundled;
+  assert.deepEqual(plain(normalizeServer(legacy)), legacy);
+  assert.deepEqual(plain(normalizeBrowser(legacy)), bundled);
+  for (const settings of [bundled, {
+    ...bundled, timelineEvents: {...timelineEvents, enabled: false, categories: ["art", "kyotoArt"], previewCount: 1},
+  }, {
+    ...bundled, timelineEvents: {...timelineEvents, categories: [], minimumImportance: 3, previewCount: 4},
+  }]) {
+    assert.deepEqual(plain(normalizeServer(settings)), plain(normalizeBrowser(settings)));
+  }
+  for (const invalid of [null, {...timelineEvents, categories: ["unknown"]}, {...timelineEvents, minimumImportance: "3"}]) {
+    assert.equal(normalizeBrowser({...bundled, timelineEvents: invalid}), null);
+    assert.equal(normalizeServer({...bundled, timelineEvents: invalid}), null);
+  }
 });

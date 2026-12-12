@@ -2,7 +2,11 @@
 
 const adminVisit = (id) => document.getElementById(id);
 const visitForm = adminVisit("visit-settings");
-const settingNames = Object.keys(visitDefaultSettings);
+const {timelineEvents: defaultVisitTimeline, ...galleryVisitDefaults} = visitDefaultSettings;
+const settingNames = Object.keys(galleryVisitDefaults);
+const timelineFields = adminVisit("visit-timeline-fields");
+timelineFields.innerHTML = chronologyFields();
+fillChronologyFields(timelineFields, defaultVisitTimeline);
 const settingsUnits = {speed:" px/秒", variation:"%", density:"%", gap:" px", zoom:"%"};
 const field = (key) => visitForm.elements.namedItem(key);
 const setVisitStatus = (text) => {adminVisit("visit-admin-status").textContent=text;};
@@ -13,10 +17,11 @@ let visitFormTouched=false;
 let visitCanPublish=false;
 
 function readVisitForm() {
-  return normalizeVisitSettings(Object.fromEntries(settingNames.map(key=>{
+  const gallery = Object.fromEntries(settingNames.map(key=>{
     const input=field(key);
     return [key,input.type==="checkbox"?input.checked:input.type==="range"?input.valueAsNumber:input.value];
-  })));
+  }));
+  return normalizeVisitSettings({...gallery, timelineEvents: readChronologyFields(timelineFields)});
 }
 
 function refreshOutputs() {
@@ -27,11 +32,13 @@ function refreshOutputs() {
 }
 
 function fillVisitForm(settings) {
-  for(const [key,value] of Object.entries(settings)) {
+  for(const key of settingNames) {
     const input=field(key);
+    const value=settings[key];
     if(input.type==="checkbox")input.checked=value;
     else input.value=String(value);
   }
+  fillChronologyFields(timelineFields, settings.timelineEvents ?? defaultVisitTimeline);
   refreshOutputs();
 }
 
@@ -54,10 +61,10 @@ async function initializeAdminVisit() {
   const [bundled,live]=await Promise.all([bundledVisitSettings(),liveVisitSettings()]);
   if(!visitFormTouched)fillVisitForm(normalizeVisitSettings(live?.settings)||bundled);
   expectedVisitRevision=live?.revision??0;
-  visitCanPublish=live?.adminAvailable===true;
+  visitCanPublish=live?.adminAvailable===true && live.timelineEventsAvailable===true;
   adminVisit("publish-hint").textContent=visitCanPublish?
     "管理キーで確認してから保存すると、利用者全員に適用されます。" :
-    "この公開先には管理画面から保存できません。プレビューとJSONの書き出しは使えます。";
+    "公開設定の保存先を利用できません。プレビューとJSONの書き出しは使えます。";
   visitAdminState();
 }
 
@@ -72,7 +79,7 @@ visitForm.addEventListener("submit",(event)=>{
     setVisitStatus("プレビュー設定をこのブラウザーに保存できませんでした。");return;
   }
   const link=document.createElement("a");
-  link.href="./visit.html?preview=1";
+  link.href=event.submitter?.value==="timeline" ? "./visit-timeline.html?preview=1" : "./visit.html?preview=1";
   link.target="_blank";
   link.rel="noopener";
   document.body.append(link);link.click();link.remove();
@@ -130,14 +137,14 @@ adminVisit("lock-settings").addEventListener("click",()=>{
 adminVisit("publish-settings").addEventListener("click",async()=>{
   if(visitAdminBusy||!visitAdminKey)return;
   const settings=readVisitForm();
-  if(!settings||!window.confirm("この設定を公開ギャラリーの既定値として保存しますか？"))return;
+  if(!settings||!window.confirm("この設定をギャラリーと年表の既定値として全利用者に適用しますか？"))return;
   visitAdminBusy=true;visitAdminState();
   try {
     const result=await verifyOrSaveVisit("PUT",visitAdminKey,{version:1,settings,revision:expectedVisitRevision});
     if(result.version!==1||!Number.isInteger(result.revision)||!normalizeVisitSettings(result.settings))
       throw new Error("公開設定の保存結果を確認できませんでした。");
     expectedVisitRevision=result.revision;
-    setVisitStatus("公開ギャラリーの既定値を保存しました。");
+    setVisitStatus("ギャラリーと年表の公開設定を保存しました。");
   } catch(error){
     if(error.status===403)visitAdminKey="";
     setVisitStatus(error.message||"公開設定を保存できませんでした。");
