@@ -52,6 +52,7 @@ STATIC = {
     "/visit.css": ROOT / "web" / "visit.css",
     "/visit.js": ROOT / "web" / "visit.js",
     "/visit-shared.js": ROOT / "web" / "visit-shared.js",
+    "/visit-idle-reload.js": ROOT / "web" / "visit-idle-reload.js",
     "/visit-config.js": ROOT / "web" / "visit-config.js",
     "/visit-config.json": ROOT / "web" / "visit-config.json",
     "/visit-timeline.html": ROOT / "web" / "visit-timeline.html",
