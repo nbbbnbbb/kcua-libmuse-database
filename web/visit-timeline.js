@@ -1,7 +1,7 @@
 "use strict";
 
 const initialStep = 5;
-const previewSize = 4;
+const firstBatchSize = 5;
 const batchSize = 16;
 const eventById = new Map(chronologyEvents.map((event) => [event.id, event]));
 const worksById = new Map();
@@ -87,15 +87,14 @@ function groupTimeline(works, events, requestedYear = undefined) {
   return [...[...periods.values()].sort((a, b) => a.from - b.from), undated];
 }
 
-function makeGallery(works) {
-  const host = el("div", "", "timeline-work-group");
-  if (!works.length) return host;
+function makeGallery(works, label) {
   const gallery = el("div", "", "timeline-gallery");
+  gallery.setAttribute("role", "group");
+  gallery.setAttribute("aria-label", `${label}（${nf.format(works.length)}点）`);
+  if (works.length > 2) gallery.tabIndex = 0;
   // Keep a work linked from the gallery visible in the first group of cards.
   const linked = view.work && works.indexOf(view.work);
   const ordered = linked > 0 ? [view.work, ...works.slice(0, linked), ...works.slice(linked + 1)] : works;
-  const more = el("button", "", "more");
-  more.type = "button";
   function append(count) {
     const from = gallery.childElementCount;
     for (const work of ordered.slice(from, from + count)) {
@@ -103,15 +102,19 @@ function makeGallery(works) {
       if (work === view.work) card.classList.add("highlighted");
       gallery.append(card);
     }
-    const remaining = ordered.length - gallery.childElementCount;
-    more.hidden = !remaining;
-    more.textContent = `この時期の作品をさらに見る（残り${nf.format(remaining)}点）`;
-    return gallery.children[from];
   }
-  append(previewSize);
-  more.addEventListener("click", () => append(batchSize)?.focus());
-  host.append(gallery, more);
-  return host;
+  append(firstBatchSize);
+  if (gallery.childElementCount < ordered.length) {
+    gallery.addEventListener("scroll", () => {
+      if (gallery.childElementCount >= ordered.length) return;
+      const distanceToEnd = gallery.scrollWidth - gallery.clientWidth - gallery.scrollLeft;
+      if (distanceToEnd <= gallery.clientWidth / 2) append(batchSize);
+    }, {passive: true});
+    gallery.addEventListener("focusin", (event) => {
+      if (event.target === gallery.lastElementChild) append(batchSize);
+    });
+  }
+  return gallery;
 }
 
 function makeEvents(events, from) {
@@ -169,11 +172,12 @@ function renderSection(period) {
   }
   const content = el("div", "", "period-content");
   const gallery = el("div", "", "period-works");
-  if (exact.length) gallery.append(makeGallery(exact));
+  if (exact.length) gallery.append(makeGallery(exact, `${label}の作品`));
   if (ranges.length) {
     const details = el("details", "", "timeline-ranges");
     details.open = !exact.length || ranges.includes(view.work);
-    details.append(el("summary", `制作年代に幅のある作品（${nf.format(ranges.length)}点）`), makeGallery(ranges));
+    details.append(el("summary", `制作年代に幅のある作品（${nf.format(ranges.length)}点）`),
+      makeGallery(ranges, `${label}に始まる制作年代に幅のある作品`));
     gallery.append(details);
   }
   if (!exact.length && !ranges.length) {
