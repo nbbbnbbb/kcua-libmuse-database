@@ -5,9 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow,noimageindex">
   <meta name="referrer" content="no-referrer">
-  <title>ギャラリー表示設定｜画の時代、絵の呼吸</title>
-  <script src="./visit-config.js?v=1" defer></script>
-  <script src="./visit-admin.js?v=1" defer></script>
+  <title>ギャラリー・年表の表示設定｜画の時代、絵の呼吸</title>
+  <script src="./chronology-settings.js?v=1" defer></script>
+  <script src="./visit-config.js?v=timeline-events-1" defer></script>
+  <script src="./visit-admin.js?v=timeline-events-1" defer></script>
   <style>
     :root{color-scheme:dark;--ground:#171714;--panel:#22221e;--ink:#f2eee4;--sub:#c2bbae;--line:#444039;--accent:#e7bc84}
     *,*::before,*::after{box-sizing:border-box}
@@ -23,6 +24,12 @@
     form{display:grid;gap:.9rem}
     fieldset{padding:1rem;margin:0;border:1px solid var(--line);display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.85rem 1.3rem}
     legend{padding:0 .45rem;color:var(--accent);font-weight:600}
+    #visit-timeline-settings{grid-template-columns:1fr}
+    .chronology-selects,.chronology-categories{display:flex;flex-wrap:wrap;gap:.5rem 1rem}
+    .chronology-selects label{display:grid;gap:.2rem;font-size:.85rem}
+    .chronology-categories{border:0;padding:0}
+    .chronology-categories legend{padding:0;margin-bottom:.3rem;font-size:.85rem}
+    .chronology-toggle{display:flex;align-items:center;gap:.45rem;min-height:36px;cursor:pointer}
     .control{display:grid;gap:.2rem;font-size:.85rem}
     .control-top{display:flex;justify-content:space-between;gap:.5rem;color:var(--ink)}
     .control output{color:var(--accent);font-variant-numeric:tabular-nums}
@@ -51,7 +58,7 @@
     <section class="intro" aria-labelledby="admin-title">
       <p class="eyebrow">GALLERY / SETTINGS</p>
       <h1 id="admin-title">展示の見え方を調整</h1>
-      <p>流れ・作品の間隔・指したときの動きを整えます。プレビューでは、公開ギャラリーの設定は変わりません。</p>
+      <p>ギャラリーの作品表示と、年表に掲載する出来事を設定します。</p>
     </section>
     <form id="visit-settings">
       <fieldset>
@@ -74,8 +81,14 @@
         <label class="toggle"><input type="checkbox" name="hover" checked>ポインターやキーボードで選ぶと拡大する</label>
         <label class="control"><span class="control-top">選んだ作品の拡大率 <output for="zoom"></output></span><input type="range" name="zoom" id="zoom" min="100" max="135" value="112"></label>
       </fieldset>
+      <fieldset id="visit-timeline-settings">
+        <legend>年表の出来事</legend>
+        <div id="visit-timeline-fields"></div>
+        <p class="hint">表示するカテゴリと重要度を選びます。各年代で件数を超えた出来事は「ほかの出来事」から開けます。</p>
+      </fieldset>
       <div class="actions">
-        <button type="submit" class="primary">この設定でプレビュー ↗</button>
+        <button type="submit" class="primary">ギャラリーをプレビュー ↗</button>
+        <button type="submit" value="timeline">年表をプレビュー ↗</button>
         <button type="button" id="download-settings">設定をJSONで書き出す</button>
         <button type="button" id="reset-settings">初期値に戻す</button>
       </div>

@@ -2,6 +2,7 @@
 
 const visitDefaultSettings = Object.freeze({
   motion:true, speed:18, variation:35, direction:"mixed", hover:true, zoom:112, gap:5, density:100, trim:true,
+  timelineEvents:defaultChronologySettings,
 });
 const visitSettingsPreviewKey = "kcua-visit-preview-v1";
 const visitSettingsEndpoint = "https://kcua-libmuse-catalog.vercel.app/api/visit-settings";
@@ -13,7 +14,9 @@ function normalizeVisitSettings(value) {
   if ([motion,hover,trim].some(x=>typeof x!=="boolean") ||
       !ints.every(([x,min,max])=>Number.isInteger(x)&&x>=min&&x<=max) ||
       !["mixed","alternating","left","right"].includes(direction)) return null;
-  return {motion,speed,variation,direction,hover,zoom,gap,density,trim};
+  const timelineEvents=value.timelineEvents===undefined ? defaultChronologySettings : normalizeChronologySettings(value.timelineEvents);
+  if (!timelineEvents) return null;
+  return {motion,speed,variation,direction,hover,zoom,gap,density,trim,timelineEvents};
 }
 
 async function visitSettingsFetch(url, init = {}, ms = 3500) {

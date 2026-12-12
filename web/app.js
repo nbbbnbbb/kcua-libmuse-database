@@ -1703,6 +1703,7 @@ function handleSubmit(event) {
 function bindEvents() {
   addCatalogArtistFilter();
   bindGalleryDisplaySettings();
+  bindTimelineSettings();
   bindCloudGalleryDefaults();
   bindLists();
   bindExhibition();

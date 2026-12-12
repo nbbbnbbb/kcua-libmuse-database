@@ -7,13 +7,14 @@ const timelinePriorities = [
 ];
 const defaultTimelinePeriod = {shown: 8, rangesOpen: true};
 const timeline = {
-  step: 5, group: "すべて", imagesOnly: false, showRanges: true, tracks: Object.keys(chronologyTracks),
+  step: 5, group: "すべて", imagesOnly: false, showRanges: true,
   anchor: 1910, opened: new Map(), collapsed: new Set(), priority: "image",
   undatedShown: 16, undatedOpen: false, scrollLeft: null,
   selectedTags: new Map(), tagOptions: new Map(),
 };
 const timelinePage = defaultTimelinePeriod.shown;
 const chronologyById = new Map(chronologyEvents.map((event) => [event.id, event]));
+let timelineEventSettings = defaultChronologySettings;
 let timelineIndex;
 let timelineBounds;
 let timelineObserver;
@@ -39,7 +40,9 @@ function restoreTimeline() {
   try {
     const saved = JSON.parse(localStorage.getItem("kcua-timeline") || "null");
     if (!saved) return;
-    if (Array.isArray(saved.tracks)) timeline.tracks = Object.keys(chronologyTracks).filter((name) => saved.tracks.includes(name));
+    const categories = Array.isArray(saved.tracks) ? defaultChronologySettings.categories.filter((key) =>
+      saved.tracks.includes(key === "kyotoArt" || key === "nihonga" ? "art" : key)) : defaultChronologySettings.categories;
+    timelineEventSettings = normalizeChronologySettings(saved.events) || {...defaultChronologySettings, categories};
     if (typeof saved.showRanges === "boolean") timeline.showRanges = saved.showRanges;
     if (timelinePriorities.some(([priority]) => priority === saved.priority)) timeline.priority = saved.priority;
     if (timelineSteps.some(([step]) => step === saved.step)) setTimelineStep(saved.step);
@@ -49,7 +52,7 @@ function restoreTimeline() {
 function saveTimeline() {
   try {
     localStorage.setItem("kcua-timeline", JSON.stringify({
-      step: timeline.step, tracks: timeline.tracks, showRanges: timeline.showRanges, priority: timeline.priority,
+      step: timeline.step, showRanges: timeline.showRanges, priority: timeline.priority, events: timelineEventSettings,
     }));
   } catch { /* Browser settings are optional. */ }
 }
@@ -112,23 +115,26 @@ function timelineCard(work, highlighted = false) {
 }
 
 function timelineEventButton(event, active) {
-  return `<button type="button" class="chrono-event" data-chrono-event="${event.id}" aria-pressed="${active === event.id}">
-    <span>${event.year}</span><strong>${escape(event.title)}</strong></button>`;
+  const importance = chronologyImportance[event.importance];
+  return `<button type="button" class="chrono-event" data-chrono-event="${event.id}" data-importance="${event.importance}"
+    title="${escape(event.title)}（${importance}）" aria-pressed="${active === event.id}">
+    <span>${event.year}</span><strong>${escape(event.title)}</strong><span class="sr-only">（${importance}）</span></button>`;
 }
 
 function timelineTrackEvents(events, track, active) {
   const items = events.filter((event) => event.track === track);
+  const [featured, remaining] = chronologyPreview(items, timelineEventSettings.previewCount, active);
   return `<div class="chrono-track chrono-track-${track}">
-    ${items.slice(0, 2).map((event) => timelineEventButton(event, active)).join("")}
-    ${items.length > 2 ? `<details class="chrono-overflow"><summary>ほか ${items.length - 2}件</summary>
-      <div>${items.slice(2).map((event) => timelineEventButton(event, active)).join("")}</div></details>` : ""}
+    ${featured.map((event) => timelineEventButton(event, active)).join("")}
+    ${remaining.length ? `<details class="chrono-overflow"><summary>ほか ${remaining.length}件</summary>
+      <div>${remaining.map((event) => timelineEventButton(event, active)).join("")}</div></details>` : ""}
   </div>`;
 }
 
 function timelineEventDetail(event, details) {
   const [label, url] = chronologySources[event.source];
   return `<article class="chrono-event-detail" data-event-detail="${event.id}">
-    <small>${event.year}年 ${eraLabel(event.year)}</small>
+    <small>${event.year}年 ${eraLabel(event.year)} ・ ${chronologyTracks[event.track]} ・ ${chronologyImportance[event.importance]}</small>
     <h3>${escape(event.title)}</h3><p>${escape(event.description)}</p>
     <a href="${escape(url)}" target="_blank" rel="noopener">${escape(label)}</a>
     ${timeline.step > 1 ? `<div><button type="button" data-chrono-year-filter="${event.id}" aria-pressed="${Boolean(details.onlyEventYear)}">
@@ -195,7 +201,7 @@ function chronologyColumn(from, to, events) {
       <strong>${years}</strong><span class="chrono-eras">${eras}</span>
       <span class="chrono-period-bottom"><span>単年 ${number.format(count)}件</span><span aria-hidden="true">${details ? "閉じる" : "開く"}</span></span>
     </button>
-    ${timeline.tracks.map((track) => timelineTrackEvents(events, track, details?.event)).join("")}
+    ${visibleChronologyTracks(timelineEventSettings).map((track) => timelineTrackEvents(events, track, details?.event)).join("")}
     <div class="chrono-works" id="chrono-works-${from}" ${details ? "" : "hidden"}></div>
   </section>`;
 }
@@ -204,8 +210,17 @@ function drawTimelineAxis() {
   timelineObserver?.disconnect();
   const scroll = $("#chronoScroll");
   const {min, max} = timelineYearRange();
+  const tracks = visibleChronologyTracks(timelineEventSettings);
+  for (const details of timeline.opened.values()) {
+    const event = chronologyById.get(details.event);
+    if (details.event && (!event || !showChronologyEvent(event, timelineEventSettings))) {
+      delete details.event;
+      details.onlyEventYear = false;
+    }
+  }
   const tagged = new Map();
   for (const event of chronologyEvents) {
+    if (!showChronologyEvent(event, timelineEventSettings)) continue;
     const year = timelinePeriod(event.year);
     if (!tagged.has(year)) tagged.set(year, []);
     tagged.get(year).push(event);
@@ -215,9 +230,9 @@ function drawTimelineAxis() {
     const to = Math.min(max, from + timeline.step - 1);
     columns.push(chronologyColumn(from, to, tagged.get(from) || []));
   }
-  const rowLabels = timeline.tracks.map((track) => `<div class="chrono-track chrono-track-${track}">${chronologyTracks[track]}</div>`).join("");
-  const rows = ["var(--chrono-axis-height)", ...timeline.tracks.map(() => "var(--chrono-track-height)"), "1fr"].join(" ");
-  scroll.innerHTML = `<div class="chrono-grid" style="--chrono-rows:${rows}">
+  const rowLabels = tracks.map((track) => `<div class="chrono-track chrono-track-${track}">${chronologyTracks[track]}</div>`).join("");
+  const rows = ["var(--chrono-axis-height)", ...tracks.map(() => "var(--chrono-track-height)"), "1fr"].join(" ");
+  scroll.innerHTML = `<div class="chrono-grid" style="--chrono-rows:${rows};--chrono-event-count:${timelineEventSettings.previewCount}">
     <div class="chrono-axis-labels"><div class="chrono-axis-caption">西暦<br>元号</div>${rowLabels}<div class="chrono-axis-docs">収蔵資料</div></div>
     ${columns.join("")}
   </div>`;
@@ -276,10 +291,7 @@ function renderTimeline(preserveScroll = true) {
     <label class="checkbox"><input type="checkbox" id="chronoImages" ${timeline.imagesOnly ? "checked" : ""}>画像あり</label>
   </div>
   <div class="chrono-tools">
-    <fieldset class="chrono-layer-controls">
-      <legend>出来事の表示</legend>
-      ${Object.entries(chronologyTracks).map(([key, label]) => `<label class="checkbox"><input type="checkbox" name="chronologyTrack" value="${key}" ${timeline.tracks.includes(key) ? "checked" : ""}>${label}</label>`).join("")}
-    </fieldset>
+    <button type="button" id="openChronoSettings" aria-haspopup="dialog">出来事の設定</button>
     <label class="checkbox"><input type="checkbox" id="chronoRanges" ${timeline.showRanges ? "checked" : ""}>年代幅のある資料も表示</label>
     <div class="chrono-scroll-buttons">
       <button type="button" data-chrono-scroll="-1">前の年代へ</button><button type="button" data-chrono-scroll="1">後の年代へ</button>
@@ -488,14 +500,6 @@ function handleTimelineChange(input) {
   } else if (input.id === "chronoPriority") {
     timeline.priority = input.value;
     resetDimensionOrder("timeline:");
-  } else if (input.name === "chronologyTrack") {
-    timeline.tracks = all("[name='chronologyTrack']:checked").map((control) => control.value);
-    for (const details of timeline.opened.values()) {
-      if (details.event && !timeline.tracks.includes(chronologyById.get(details.event).track)) {
-        delete details.event;
-        details.onlyEventYear = false;
-      }
-    }
   } else {
     return;
   }
@@ -504,4 +508,27 @@ function handleTimelineChange(input) {
   drawTimelineAxis();
   displayUndatedWorks();
   renderTimelineTagFilters();
+}
+
+function bindTimelineSettings() {
+  const dialog = $("#chronoSettingsDialog");
+  const fields = $("#chronoSettingsFields");
+  fields.innerHTML = chronologyFields();
+  $("#timelineContent").addEventListener("click", (event) => {
+    if (event.target.id !== "openChronoSettings") return;
+    fillChronologyFields(fields, timelineEventSettings);
+    dialog.showModal();
+  });
+  $("#closeChronoSettings").addEventListener("click", () => dialog.close());
+  $("#resetChronoSettings").addEventListener("click", () => fillChronologyFields(fields, defaultChronologySettings));
+  $("#chronoSettingsForm").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const settings = readChronologyFields(fields);
+    if (!settings) return;
+    timelineEventSettings = settings;
+    timeline.scrollLeft = $("#chronoScroll").scrollLeft;
+    saveTimeline();
+    drawTimelineAxis();
+    dialog.close();
+  });
 }
