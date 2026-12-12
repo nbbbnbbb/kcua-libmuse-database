@@ -174,7 +174,29 @@ function eventList(events) {
   return list;
 }
 
-function renderSection(period) {
+function makeImagelessWorks(works, sectionId, label) {
+  const disclosure = el("div", "", "timeline-imageless");
+  const count = `（${nf.format(works.length)}点）`;
+  const showLabel = `画像のない資料も表示${count}`;
+  const toggle = el("button", showLabel, "timeline-imageless-toggle");
+  const panel = el("div");
+  panel.id = `${sectionId}-imageless`;
+  panel.hidden = true;
+  toggle.type = "button";
+  toggle.setAttribute("aria-controls", panel.id);
+  toggle.setAttribute("aria-expanded", "false");
+  toggle.addEventListener("click", () => {
+    const show = panel.hidden;
+    if (show && !panel.childElementCount) panel.append(makeGallery(works, `${label}の画像のない資料`));
+    panel.hidden = !show;
+    toggle.setAttribute("aria-expanded", String(show));
+    toggle.textContent = show ? `画像のない資料を隠す${count}` : showLabel;
+  });
+  disclosure.append(toggle, panel);
+  return disclosure;
+}
+
+function renderSection(period, imagesOnly) {
   const {from, exact, ranges, events} = period;
   const dated = from !== null;
   const label = dated ? periodLabel(from, endOfPeriod(from)) : "制作年不詳";
@@ -192,15 +214,20 @@ function renderSection(period) {
   }
   const content = el("div", "", events.length ? "period-content with-history" : "period-content");
   const gallery = el("div", "", "period-works");
-  if (exact.length) gallery.append(makeGallery(exact, `${label}の作品`));
-  if (ranges.length) {
+  const visible = work => !imagesOnly || work.image || work === view.work;
+  const visibleExact = exact.filter(visible);
+  const visibleRanges = ranges.filter(visible);
+  if (visibleExact.length) gallery.append(makeGallery(visibleExact, `${label}の作品`));
+  if (visibleRanges.length) {
     const details = el("details", "", "timeline-ranges");
-    details.open = !exact.length || ranges.includes(view.work);
-    details.append(el("summary", `制作年代に幅のある作品（${nf.format(ranges.length)}点）`),
-      makeGallery(ranges, `${label}に始まる制作年代に幅のある作品`));
+    details.open = !visibleExact.length || visibleRanges.includes(view.work);
+    details.append(el("summary", `制作年代に幅のある作品（${nf.format(visibleRanges.length)}点）`),
+      makeGallery(visibleRanges, `${label}に始まる制作年代に幅のある作品`));
     gallery.append(details);
   }
-  if (!exact.length && !ranges.length) {
+  const imageless = [...exact, ...ranges].filter(work => !visible(work));
+  if (imageless.length) gallery.append(makeImagelessWorks(imageless, section.id, label));
+  if (!gallery.childElementCount) {
     gallery.append(el("p", "表示条件に合う作品はありません。", "period-empty"));
   }
   content.append(gallery);
@@ -257,12 +284,14 @@ function jumpToYear(year) {
 }
 
 function renderTimeline() {
-  const works = filters.apply(sortedWorks);
+  const works = filters.apply(sortedWorks, {images: false});
   if (view.work && !works.includes(view.work)) works.push(view.work);
-  $("#timeline-count").textContent = `作品 ${nf.format(works.length)}点`;
+  const imageless = works.filter(work => !work.image).length;
+  $("#timeline-count").textContent = `作品 ${nf.format(works.length)}点` +
+    (filters.imagesOnly && imageless ? `（うち画像なし ${nf.format(imageless)}点）` : "");
   const events = chronologyEvents.filter(event => showChronologyEvent(event, publishedEventSettings));
   galleryObserver.disconnect();
-  sections = groupTimeline(works, events, view.year).map(renderSection);
+  sections = groupTimeline(works, events, view.year).map(period => renderSection(period, filters.imagesOnly));
   const buttons = document.createDocumentFragment();
   for (const item of sections) {
     if (item.from === null) continue;

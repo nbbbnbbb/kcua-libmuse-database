@@ -22,7 +22,7 @@
 .timeline-period{padding:clamp(1.55rem,3.5vw,3.65rem) 0 clamp(1.35rem,3.2vw,2.8rem);border-bottom:1px solid var(--line)}
 .period-heading{display:flex;align-items:baseline;flex-wrap:wrap;gap:.2rem 1.3rem}
 .period-heading h2{margin:0;font:500 clamp(2rem,5vw,4.4rem)/1 var(--serif);font-variant-numeric:lining-nums tabular-nums}
-.period-heading h2,.timeline-gallery button,.timeline-slide,.event-button{scroll-margin-top:calc(var(--timeline-axis-height) + .4rem)}
+.period-heading h2,.timeline-gallery button,.timeline-slide,.timeline-imageless-toggle,.event-button{scroll-margin-top:calc(var(--timeline-axis-height) + .4rem)}
 .period-era{color:var(--accent);font:500 clamp(.85rem,1.65vw,1.1rem)/1.5 var(--serif)}
 .period-content{display:grid;grid-template-columns:minmax(0,1fr);gap:clamp(.8rem,2.6vw,2rem);padding-top:1rem}
 @media(min-width:761px){.period-content.with-history{grid-template-columns:minmax(0,1fr) minmax(13rem,22%)}}
@@ -50,6 +50,9 @@
   white-space:normal;overflow-wrap:anywhere;line-height:1.45;min-height:2.9em;
 }
 .timeline-gallery .tile:hover .tile-title{color:var(--accent)}
+.timeline-imageless:not(:first-child){margin-top:.6rem}
+.timeline-imageless-toggle{font-size:.82rem;color:var(--accent)}
+.timeline-imageless-toggle[aria-expanded="true"]{margin-bottom:.5rem}
 .timeline-ranges{margin-top:.6rem}
 .timeline-ranges:first-child{margin-top:0}
 .timeline-ranges summary{min-height:44px;padding:.6rem .1rem;color:var(--accent);cursor:pointer;font-size:.86rem}
