@@ -1,4 +1,4 @@
-import {createHmac, timingSafeEqual} from "node:crypto";
+import {createHmac, randomBytes, timingSafeEqual} from "node:crypto";
 import {neon} from "@neondatabase/serverless";
 import {authorizeGalleryAdmin} from "./gallery-defaults.js";
 
@@ -6,6 +6,10 @@ const publicOrigin = "https://nbbbnbbb.github.io";
 const timelineEventCategories = ["university", "kyotoArt", "nihonga", "art", "society"];
 const visitSession = {prefix:"visit-v1", purpose:"visit-settings/v1", seconds:30 * 24 * 60 * 60};
 const visitLaunch = {prefix:"visit-launch-v1", purpose:"visit-settings/launch-v1", seconds:120};
+
+function visitBrowserCredentialHash(signer, origin, token) {
+  return createHmac("sha256", signer).update(`visit-settings/browser-v1\n${origin}\n${token}`).digest("hex");
+}
 
 function signVisitCredential(token, origin, type, expires) {
   return createHmac("sha256", token).update(`${type.purpose}\n${origin}\n${expires}`).digest("base64url");
@@ -84,27 +88,34 @@ export function visitSettingsAPI(connect=neon, env=process.env) {
       "X-Robots-Tag":"noindex, nofollow",
     };
     const respond=(data,status=200)=>Response.json(data,{status,headers});
+    const forbidden=()=>respond({error:"公開設定を変更する権限がありません。"},403);
     const writeOrigin=request.headers.get("origin")===allowedOrigin;
     if(method==="OPTIONS") {
       if(!writeOrigin)return respond({error:"公開版の管理画面から操作してください。"},403);
       return new Response(null,{status:204,headers:{...headers,
-        "Access-Control-Allow-Methods":"GET, POST, PUT, OPTIONS",
+        "Access-Control-Allow-Methods":"GET, POST, PUT, DELETE, OPTIONS",
         "Access-Control-Allow-Headers":"Authorization, Content-Type",
         "Access-Control-Max-Age":"600"}});
     }
-    if(!["GET","POST","PUT"].includes(method))return respond({error:"未対応の操作です。"},405);
+    if(!["GET","POST","PUT","DELETE"].includes(method))return respond({error:"未対応の操作です。"},405);
     if(new URL(request.url).search)return respond({error:"URLの形式を確認してください。"},400);
     let adminToken;
+    let browserHash;
+    let sessionAuthorized=false;
     if(method!=="GET"){
-      const forbidden=()=>respond({error:"公開設定を変更する権限がありません。"},403);
       if(!writeOrigin)return forbidden();
       adminToken=adminTokens.find(token=>authorizeGalleryAdmin(request,token));
       if(method==="POST"){
         if(adminToken)return respond({authorized:true,launchToken:createVisitCredential(adminToken,allowedOrigin,visitLaunch).token});
         const launchSigner=adminTokens.find(token=>authorizeVisitCredential(request,token,allowedOrigin,visitLaunch));
-        return launchSigner ? respond({authorized:true,session:createVisitCredential(launchSigner,allowedOrigin,visitSession)}) : forbidden();
+        if(launchSigner)return respond({authorized:true,session:createVisitCredential(launchSigner,allowedOrigin,visitSession)});
       }
-      if(!adminToken&&!adminTokens.some(token=>authorizeVisitCredential(request,token,allowedOrigin,visitSession)))return forbidden();
+      sessionAuthorized=adminTokens.some(token=>authorizeVisitCredential(request,token,allowedOrigin,visitSession));
+      const browserToken=request.headers.get("authorization")?.match(/^Bearer (visit-browser-v1\.[A-Za-z0-9_-]{43})$/)?.[1];
+      if(adminAvailable&&browserToken)browserHash=visitBrowserCredentialHash(adminTokens[0],allowedOrigin,browserToken);
+      if(method==="POST"&&(!sessionAuthorized||!request.body))return forbidden();
+      if(method==="PUT"&&!adminToken&&!sessionAuthorized&&!browserHash)return forbidden();
+      if(method==="DELETE"&&!browserHash)return forbidden();
     }
     try {
       const sql=connect(env.DATABASE_URL);
@@ -113,7 +124,16 @@ export function visitSettingsAPI(connect=neon, env=process.env) {
         const settings=normalizeVisitSettings(row?.settings);
         if(row&&!settings)return respond({error:"保存された設定の形式を確認できませんでした。"},503);
         return respond({version:1,settings,revision:row?.revision??0,adminAvailable,timelineEventsAvailable:true,
-          timelineStepAvailable:true,typographyAvailable:true,browserSessionAvailable:true,timelineExhibitBorderAvailable:true});
+          timelineStepAvailable:true,typographyAvailable:true,browserSessionAvailable:true,browserRegistrationAvailable:true,
+          timelineExhibitBorderAvailable:true});
+      }
+      if(method==="DELETE"){
+        await sql`DELETE FROM visit_browser_credentials WHERE token_hash = ${browserHash}`;
+        return respond({revoked:true});
+      }
+      if(method==="PUT"&&!adminToken&&!sessionAuthorized){
+        const [browser]=await sql`SELECT 1 FROM visit_browser_credentials WHERE token_hash = ${browserHash}`;
+        if(!browser)return forbidden();
       }
       if(request.headers.get("content-type")?.split(";")[0].trim().toLowerCase()!=="application/json")
         return respond({error:"設定はJSONで送信してください。"},415);
@@ -122,6 +142,13 @@ export function visitSettingsAPI(connect=neon, env=process.env) {
       if(raw.length>2048)return respond({error:"設定が大きすぎます。"},413);
       let data;
       try {data=JSON.parse(raw);} catch {return respond({error:"設定の形式を確認してください。"},400);}
+      if(method==="POST"){
+        if(data?.rememberBrowser!==true)return respond({error:"ブラウザーの登録内容を確認してください。"},400);
+        const token=`visit-browser-v1.${randomBytes(32).toString("base64url")}`;
+        const hash=visitBrowserCredentialHash(adminTokens[0],allowedOrigin,token);
+        await sql`INSERT INTO visit_browser_credentials (token_hash) VALUES (${hash})`;
+        return respond({session:{token}});
+      }
       const settings=normalizeVisitSettings(data?.settings);
       const previous=data?.revision;
       if(data?.version!==1||!settings||!Number.isInteger(previous)||previous<0||previous>=2147483647)

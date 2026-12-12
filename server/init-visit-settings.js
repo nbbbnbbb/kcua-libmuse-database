@@ -8,3 +8,7 @@ await sql`CREATE TABLE IF NOT EXISTS visit_public_settings (
   revision integer NOT NULL CHECK (revision > 0)
 )`;
 console.log("visit_public_settings is ready.");
+await sql`CREATE TABLE IF NOT EXISTS visit_browser_credentials (
+  token_hash text PRIMARY KEY
+)`;
+console.log("visit_browser_credentials is ready.");

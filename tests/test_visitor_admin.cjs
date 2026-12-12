@@ -26,8 +26,14 @@ function loadAPI(name, globals) {
 test("visitor publishing issues a temporary credential that can only update visitor settings", async () => {
   let now = Date.UTC(2026, 11, 12);
   let row;
+  const registeredBrowsers = new Set();
   const connect = () => async (parts, ...params) => {
     const statement = parts.join("?");
+    if (statement.includes("visit_browser_credentials")) {
+      if (statement.includes("INSERT")) registeredBrowsers.add(params[0]);
+      if (statement.includes("DELETE")) registeredBrowsers.delete(params[0]);
+      return registeredBrowsers.has(params[0]) ? [{}] : [];
+    }
     if (statement.includes("SELECT")) return row ? [row] : [];
     if ((row && params[1] !== row.revision) || (!row && params.length !== 1)) return [];
     row = {settings: JSON.parse(params[0]), revision: (row?.revision ?? 0) + 1};
@@ -36,10 +42,10 @@ test("visitor publishing issues a temporary credential that can only update visi
   const authorizeGalleryAdmin = loadAPI("gallery-defaults");
   const visitSettingsAPI = loadAPI("visit-settings", {neon: connect, Date: {now: () => now}, authorizeGalleryAdmin});
   let live = visitSettingsAPI(connect, {GALLERY_DEFAULTS_ADMIN_TOKEN: adminKey});
-  const request = (method, key, revision, requestOrigin = origin) => new Request("https://example.test/api/visit-settings", {
+  const request = (method, key, revision, requestOrigin = origin, body) => new Request("https://example.test/api/visit-settings", {
     method,
     headers: {Origin: requestOrigin, Authorization: `Bearer ${key}`, "Content-Type": "application/json"},
-    body: method === "PUT" ? JSON.stringify({version: 1, settings, revision, requestSession: true}) : undefined,
+    body: method === "PUT" ? JSON.stringify({version: 1, settings, revision, requestSession: true}) : body,
   });
   const put = (key, revision, requestOrigin) => live.fetch(request("PUT", key, revision, requestOrigin));
 
@@ -74,6 +80,7 @@ test("visitor publishing issues a temporary credential that can only update visi
   const published = await (await live.fetch(request("GET", ""))).json();
   assert.equal(published.revision, 2);
   assert.equal(published.browserSessionAvailable, true);
+  assert.equal(published.browserRegistrationAvailable, true);
   assert.equal(published.timelineExhibitBorderAvailable, true);
   assert.equal(published.settings.timelineExhibitBorderColor, settings.timelineExhibitBorderColor);
   assert.equal(published.settings.timelineExhibitBorderWidth, settings.timelineExhibitBorderWidth);
@@ -96,4 +103,21 @@ test("visitor publishing issues a temporary credential that can only update visi
   assert.equal((await visitorOnly.fetch(request("PUT", browserSession.token, 2))).status, 200);
   now += 120_000;
   assert.equal((await visitorOnly.fetch(request("POST", launchToken))).status, 403);
+
+  const rememberBody = JSON.stringify({rememberBrowser: true});
+  assert.equal((await visitorOnly.fetch(request("POST", "", undefined, origin, rememberBody))).status, 403);
+  const registration = await visitorOnly.fetch(request("POST", browserSession.token, undefined, origin, rememberBody));
+  assert.equal(registration.status, 200);
+  const {session: registeredBrowser} = await registration.json();
+  assert.match(registeredBrowser.token, /^visit-browser-v1\./);
+  assert.match([...registeredBrowsers][0], /^[a-f0-9]{64}$/);
+  assert.equal(row.revision, 3);
+  now = browserSession.expiresAt + 365 * 24 * 60 * 60 * 1000;
+  assert.equal((await visitorOnly.fetch(request("PUT", browserSession.token, 3))).status, 403);
+  assert.equal((await visitorOnly.fetch(request("PUT", registeredBrowser.token, 3))).status, 200);
+  assert.equal((await rotated.fetch(request("PUT", registeredBrowser.token, 4))).status, 403);
+  assert.equal((await visitorOnly.fetch(request("DELETE", registeredBrowser.token, undefined, "https://example.test"))).status, 403);
+  assert.equal((await visitorOnly.fetch(request("DELETE", registeredBrowser.token))).status, 200);
+  assert.equal((await visitorOnly.fetch(request("PUT", registeredBrowser.token, 4))).status, 403);
+  assert.equal(row.revision, 4);
 });
