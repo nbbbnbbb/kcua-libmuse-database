@@ -6,7 +6,8 @@
   const firstIdleTime = 5 * 60 * 1000;
   const repeatIdleTime = 15 * 60 * 1000;
   const retryDelay = 60 * 1000;
-  const reloadKey = "kcua-visit-auto-reload";
+  const reloadKey = "kcua-visit-timeline-reset";
+  const resetURL = new URL("./visit-timeline.html#year=1915&images=0", location.href);
   const pagePath = location.pathname + location.search;
   let idleTime = takeAutoReloadMarker() ? repeatIdleTime : firstIdleTime;
   let lastActivity = performance.now();
@@ -45,14 +46,17 @@
 
     if (!document.hidden) {
       try {
-        const response = await fetch(location.href, {
+        const target = idleTime === firstIdleTime ? resetURL : new URL(location.href);
+        const response = await fetch(target.href, {
           cache: "no-cache",
           redirect: "error",
           signal: typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(6000) : undefined,
         });
         if (response.ok && !document.hidden && idleTimeRemaining() <= 0) {
+          // A hash-only navigation would keep the existing timeline and its filters open.
+          if (target.href !== location.href) history.replaceState(null, "", target.href);
           try {
-            sessionStorage.setItem(reloadKey, pagePath);
+            sessionStorage.setItem(reloadKey, target.pathname + target.search);
           } catch {
             // The first idle reload still works when tab storage is unavailable.
           }
