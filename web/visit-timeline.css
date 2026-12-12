@@ -1,3 +1,4 @@
+.visitor-timeline{--timeline-axis-height:4rem}
 .timeline-navigation{border-top:1px solid var(--line)}
 .timeline-controls,.year-jump{display:flex;align-items:center;flex-wrap:wrap}
 .timeline-controls{gap:.35rem clamp(.7rem,2.3vw,2rem);padding:.55rem 0 .25rem}
@@ -14,11 +15,11 @@
 .chronology-categories legend{padding:0}
 .chronology-toggle{display:flex;align-items:center;gap:.28rem;min-height:44px}
 .chronology-toggle input{width:1rem;height:1rem;min-height:0;margin:0;accent-color:var(--accent)}
-.timeline-axis{position:sticky;top:0;z-index:3;display:grid;grid-template-columns:44px minmax(0,1fr) 44px;gap:.5rem;border-block:1px solid var(--line);background:var(--ground)}
+.timeline-axis{position:sticky;top:var(--visit-header-height);z-index:3;display:grid;grid-template-columns:44px minmax(0,1fr) 44px;height:var(--timeline-axis-height);gap:.5rem;border-block:1px solid var(--line);background:var(--ground)}
 .timeline-axis>button{padding:0;background:transparent;border:0;color:var(--accent);font-size:1.3rem}
 .timeline-axis>button:disabled{color:var(--muted);opacity:.35;cursor:default}
 .timeline-years{position:relative;display:flex;align-items:stretch;overflow-x:auto;scrollbar-color:#5d5447 var(--ground)}
-.timeline-years button{position:relative;flex:0 0 auto;min-width:4.65rem;padding:.58rem .65rem .72rem;background:transparent;border:0;border-bottom:2px solid transparent;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.timeline-years button{position:relative;flex:0 0 auto;min-width:4.65rem;min-height:0;padding:.3rem .65rem .45rem;background:transparent;border:0;border-bottom:2px solid transparent;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
 .timeline-years button::after{content:"";position:absolute;bottom:0;left:50%;height:.35rem;border-left:1px solid var(--line)}
 .timeline-years button:hover{color:var(--ink)}
 .timeline-years button[aria-current]{border-color:var(--accent);color:var(--accent)}
@@ -28,10 +29,10 @@
 .timeline-period{padding:clamp(1.55rem,3.5vw,3.65rem) 0 clamp(1.35rem,3.2vw,2.8rem);border-bottom:1px solid var(--line)}
 .period-heading{display:flex;align-items:baseline;flex-wrap:wrap;gap:.2rem 1.3rem}
 .period-heading h2{margin:0;font:500 clamp(2rem,5vw,4.4rem)/1 var(--serif);font-variant-numeric:lining-nums tabular-nums}
-.period-heading h2,.timeline-gallery button,.event-button{scroll-margin-top:5rem}
+.period-heading h2,.timeline-gallery button,.event-button{scroll-margin-top:calc(var(--timeline-axis-height) + .4rem)}
 .period-era{color:var(--accent);font:500 clamp(.85rem,1.65vw,1.1rem)/1.5 var(--serif)}
 .period-content{display:grid;grid-template-columns:minmax(0,1fr);gap:clamp(.8rem,2.6vw,2rem);padding-top:1rem}
-.period-content:has(.period-history){grid-template-columns:minmax(0,1fr) minmax(13rem,22%)}
+@media(min-width:761px){.period-content.with-history{grid-template-columns:minmax(0,1fr) minmax(13rem,22%)}}
 .period-history{padding-inline-start:clamp(.65rem,1.8vw,1.35rem);border-inline-start:1px solid var(--line)}
 .period-history h3{margin:0 0 .5rem;font:500 clamp(1rem,2vw,1.25rem)/1.35 var(--serif)}
 .timeline-gallery{
@@ -67,7 +68,6 @@ details[open]>.event-button strong,.event-button:hover strong,.event-detail a{co
 .event-detail{padding:0 0 .75rem}
 .event-detail a{display:inline-block;margin-top:.35rem;text-underline-offset:.2em}
 @media(max-width:760px){
-  .period-content:has(.period-history){grid-template-columns:minmax(0,1fr)}
   .period-history{padding:.65rem 0 0;border-inline-start:0;border-top:1px solid var(--line)}
   .timeline-gallery{grid-auto-columns:calc((100% - 2 * var(--work-gap))/2.25)}
 }

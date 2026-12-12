@@ -25,24 +25,23 @@ function galleryRows(items,width){
   const gap=settings.gap, target=Math.min(242,Math.max(105,width*.185))*100/settings.density;
   const out=[];
   let row=[], total=0;
+  const fitted=(sum,count)=>(width-gap*(count-1))/sum;
   for(const work of items){
     const ratio=artworkRatio(work);
-    const goal=(sum,count)=>(width-gap*Math.max(0,count-1))/sum;
-    if(row.length&&goal(total+ratio,row.length+1)<target&&
-       (Math.abs(goal(total,row.length)-target)<Math.abs(goal(total+ratio,row.length+1)-target)||row.length>=8)){
-      out.push({row,total,full:true});row=[];total=0;
+    if(row.length){
+      const current=fitted(total,row.length), next=fitted(total+ratio,row.length+1);
+      if(next<target&&current<=target*1.42&&current-target<target-next){
+        out.push({row,height:Math.max(18,current)});row=[];total=0;
+      }
     }
     row.push(work);total+=ratio;
-    if(goal(total,row.length)<=target||row.length>=9){
-      out.push({row,total,full:true});row=[];total=0;
+    const height=fitted(total,row.length);
+    if(height<=target){
+      out.push({row,height:Math.max(18,height)});row=[];total=0;
     }
   }
-  if(row.length)out.push({row,total,full:false});
-  return out.map(({row,total,full})=>{
-    const fitted=(width-gap*(row.length-1))/total;
-    const height=Math.max(18,Math.min(fitted,full?target*1.42:target));
-    return {row,height};
-  });
+  if(row.length)out.push({row,height:target});
+  return out;
 }
 function motionState(){
   const button=$("#motion");
@@ -106,7 +105,8 @@ function shareState(){
   if($("#group").value)state.set("group",$("#group").value);
   if(!$("#images").checked)state.set("images","0");
   for(const tag of selected)state.append("tag",tag);
-  const hash=state.size?"#"+state.toString():"";
+  const query=state.toString();
+  const hash=query?"#"+query:"";
   if(location.hash!==hash)history.replaceState(null,"",location.pathname+location.search+hash);
 }
 function restore(){
