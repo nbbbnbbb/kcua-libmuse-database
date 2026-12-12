@@ -46,6 +46,10 @@
 .timeline-gallery:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .timeline-gallery.is-dragging,.timeline-gallery.is-dragging .tile{cursor:grabbing;user-select:none}
 .timeline-gallery .tile{display:flex;flex-direction:column;width:100%;background:transparent}
+.timeline-gallery .phase-one-tile::after{
+  border-color:var(--timeline-exhibit-border-color,var(--accent));
+  border-width:var(--timeline-exhibit-border-width,2px);
+}
 .timeline-gallery .tile.highlighted{outline:2px solid var(--accent);outline-offset:3px}
 .timeline-gallery .media{position:relative;width:100%;aspect-ratio:4/3;background:#24221d}
 .timeline-gallery .tile-caption{position:static;width:100%;opacity:1;padding:.45rem .1rem .35rem;background:none}

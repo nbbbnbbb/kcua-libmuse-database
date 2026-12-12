@@ -7,8 +7,8 @@
   <meta name="referrer" content="no-referrer">
   <title>ギャラリー・年表の表示設定｜画の時代、絵の呼吸</title>
   <script src="./chronology-settings.js?v=1" defer></script>
-  <script src="./visit-config.js?v=typography-1" defer></script>
-  <script src="./visit-admin.js?v=one-click-publish-1" defer></script>
+  <script src="./visit-config.js?v=timeline-exhibit-1" defer></script>
+  <script src="./visit-admin.js?v=timeline-exhibit-1" defer></script>
   <style>
     :root{color-scheme:dark;--ground:#171714;--panel:#22221e;--ink:#f2eee4;--sub:#c2bbae;--line:#444039;--accent:#e7bc84}
     *,*::before,*::after{box-sizing:border-box}
@@ -34,6 +34,7 @@
     .control-top{display:flex;justify-content:space-between;gap:.5rem;color:var(--ink)}
     .control output{color:var(--accent);font-variant-numeric:tabular-nums}
     input[type=range]{width:100%;height:30px;margin:0;accent-color:var(--accent)}
+    input[type=color]{width:5rem;height:44px;padding:.25rem;border:1px solid var(--line);background:var(--panel);cursor:pointer}
     .toggle{min-height:44px;display:flex;gap:.55rem;align-items:center;font-size:.9rem;cursor:pointer}
     input[type=checkbox]{width:1rem;height:1rem;accent-color:var(--accent)}
     input,select,button{font:inherit;color:inherit}
@@ -60,7 +61,7 @@
     <section class="intro" aria-labelledby="admin-title">
       <p class="eyebrow">GALLERY / SETTINGS</p>
       <h1 id="admin-title">展示の見え方を調整</h1>
-      <p>ギャラリーの作品表示と、年表の表示間隔・出来事を設定します。</p>
+      <p>ギャラリーの作品表示と、年表の表示間隔・出来事・出品作品の強調枠を設定します。</p>
     </section>
     <form id="visit-settings">
       <fieldset>
@@ -97,6 +98,13 @@
         </label>
         <div id="visit-timeline-fields"></div>
         <p class="hint">表示するカテゴリと重要度を選びます。各年代で件数を超えた出来事は「ほかの出来事」から開けます。</p>
+        <label class="control">出品作品の強調枠の色
+          <input type="color" name="timelineExhibitBorderColor" value="#e7bc84">
+        </label>
+        <div class="control">
+          <div class="control-top"><label for="timelineExhibitBorderWidth">出品作品の強調枠の太さ</label><output for="timelineExhibitBorderWidth"></output></div>
+          <input type="range" name="timelineExhibitBorderWidth" id="timelineExhibitBorderWidth" min="1" max="10" value="2">
+        </div>
       </fieldset>
       <div class="actions">
         <button type="submit" class="primary">ギャラリーをプレビュー ↗</button>

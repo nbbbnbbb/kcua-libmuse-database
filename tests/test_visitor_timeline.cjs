@@ -35,6 +35,7 @@ test("visitor timeline lays out every occupied period in chronological order and
 
 test("visitor timeline appends shared artwork tiles in order as the row is scrolled or reached by keyboard", () => {
   const works = Array.from({length: 26}, (_, id) => ({id}));
+  works[12].phaseOne = works[18].phaseOne = [{}];
   const gallery = {
     children: [],
     events: {},
@@ -71,6 +72,8 @@ test("visitor timeline appends shared artwork tiles in order as the row is scrol
   assert.equal(gallery.highlighted, works[8]);
   assert.equal(gallery.children[0].work, works[8]);
   assert.equal(gallery.childElementCount, 5);
+  const priorityIds = [8, 12, 18];
+  assert.deepEqual(gallery.children.slice(0, 3).map(({work}) => work.id), priorityIds);
   gallery.events.scroll();
   assert.equal(gallery.childElementCount, 5);
   next.click();
@@ -80,7 +83,8 @@ test("visitor timeline appends shared artwork tiles in order as the row is scrol
   assert.equal(gallery.scrollLeft, 0);
   assert.equal(previous.disabled, true);
   gallery.events.focusin({target: gallery.lastElementChild});
-  assert.deepEqual(gallery.children.map(({work}) => work.id), [8, ...works.map(({id}) => id).filter((id) => id !== 8)]);
+  assert.deepEqual(gallery.children.map(({work}) => work.id),
+    [...priorityIds, ...works.map(({id}) => id).filter(id => !priorityIds.includes(id))]);
   assert.ok(gallery.children.every(({options}) => options.showDate && options.trim !== false));
 });
 
@@ -89,6 +93,7 @@ test("visitor timeline reveals imageless works independently for each period", (
     {id: "photo", image: "photo.jpg", firstYear: 1910, lastYear: 1910},
     {id: "exact", firstYear: 1911, lastYear: 1911},
     {id: "range", firstYear: 1912, lastYear: 1930},
+    {id: "exhibited-range", image: "exhibit.jpg", firstYear: 1913, lastYear: 1930, phaseOne: [{}]},
     {id: "imageless-period", firstYear: 1915, lastYear: 1915},
     {id: "photo-only-period", image: "other.jpg", firstYear: 1920, lastYear: 1920},
     {id: "undated", firstYear: null, lastYear: null},
@@ -119,7 +124,7 @@ test("visitor timeline reveals imageless works independently for each period", (
   const ids = node => cards(node).map(({work}) => work.id);
   const [mixed, imageless, photographed, undated] = rendered;
   const [toggle, panel] = disclosure(mixed).children;
-  assert.deepEqual(ids(mixed), ["photo"]);
+  assert.deepEqual(ids(mixed), ["exhibited-range", "photo"]);
   assert.equal(panel.hidden, true);
   assert.equal(toggle.attributes["aria-controls"], panel.id);
   assert.match(toggle.textContent, /（2点）$/);
@@ -128,7 +133,7 @@ test("visitor timeline reveals imageless works independently for each period", (
   toggle.events.click();
   assert.equal(panel.hidden, false);
   assert.equal(toggle.attributes["aria-expanded"], "true");
-  assert.deepEqual(ids(mixed), ["photo", "exact", "range"]);
+  assert.deepEqual(ids(mixed), ["exhibited-range", "photo", "exact", "range"]);
   assert.equal(disclosure(imageless).children[1].hidden, true);
   assert.equal(disclosure(undated).children[1].hidden, true);
   toggle.events.click();
@@ -144,7 +149,7 @@ test("visitor timeline reveals imageless works independently for each period", (
     assert.deepEqual(ids(contents), [id]);
   }
   assert.equal(disclosure(allWorks), undefined);
-  assert.deepEqual(ids(allWorks), ["photo", "exact", "range"]);
+  assert.deepEqual(ids(allWorks), ["exhibited-range", "photo", "exact", "range"]);
   assert.equal(cards(linked).find(({work}) => work.id === "range").classList.highlight, "highlighted");
   assert.equal(gallery(linked).children.find(node => node.tag === "details").open, true);
 });
@@ -200,7 +205,8 @@ test("visitor settings support legacy saved records and agree with the API valid
   const normalizeBrowser = vm.runInNewContext(eventSettings + web("visit-config.js") + "\nnormalizeVisitSettings");
   const plain = (value) => JSON.parse(JSON.stringify(value));
   const bundled = JSON.parse(web("visit-config.json")).settings;
-  const {timelineEvents, timelineStep, headerTextScale, timelineTitleScale, timelineInfoScale, timelineYearScale, ...legacy} = bundled;
+  const {timelineEvents, timelineStep, headerTextScale, timelineTitleScale, timelineInfoScale, timelineYearScale,
+    timelineExhibitBorderColor, timelineExhibitBorderWidth, ...legacy} = bundled;
   assert.deepEqual(plain(normalizeServer(legacy)), legacy);
   assert.deepEqual(plain(normalizeBrowser(legacy)), bundled);
   for (const settings of [bundled, {
@@ -225,6 +231,18 @@ test("visitor settings support legacy saved records and agree with the API valid
     for (const invalid of [74, 151, 100.5, "115", null]) {
       assert.equal(normalizeBrowser({...bundled, [field]: invalid}), null);
       assert.equal(normalizeServer({...bundled, [field]: invalid}), null);
+    }
+  }
+  for (const normalize of [normalizeBrowser, normalizeServer]) {
+    const custom = normalize({...bundled, timelineExhibitBorderColor: "#12ABef", timelineExhibitBorderWidth: 10});
+    assert.equal(custom.timelineExhibitBorderColor, "#12abef");
+    assert.equal(custom.timelineExhibitBorderWidth, 10);
+    assert.equal(normalize({...bundled, timelineExhibitBorderWidth: 1}).timelineExhibitBorderWidth, 1);
+    for (const invalid of ["gold", "#abc", "#123456; color: red", null]) {
+      assert.equal(normalize({...bundled, timelineExhibitBorderColor: invalid}), null);
+    }
+    for (const invalid of [0, 11, 1.5, "2", null]) {
+      assert.equal(normalize({...bundled, timelineExhibitBorderWidth: invalid}), null);
     }
   }
 });
