@@ -83,17 +83,21 @@ test("visitor thumbnails and enlarged details use clipping with or without catal
       tag,
       children: [],
       dataset: {},
+      attributes: {},
+      events: {},
       classList: {add() {}, toggle() {}},
       style: {setProperty() {}},
       append(...children) { this.children.push(...children); },
       replaceChildren(...children) { this.children = children; },
-      showModal() {},
-      setAttribute() {},
-      addEventListener() {},
+      showModal() { this.open = true; },
+      close() { this.open = false; },
+      setAttribute(name, value) { this.attributes[name] = value; },
+      addEventListener(name, handler) { this.events[name] = handler; },
     };
   }
   const detailBody = createElement("div");
-  const document = {createElement, querySelector: (selector) => selector === "#detail-body" ? detailBody : createElement("dialog")};
+  const dialog = createElement("dialog");
+  const document = {createElement, querySelector: (selector) => selector === "#detail-body" ? detailBody : dialog};
   const visitor = (supports) => vm.runInNewContext(cropSource + "\n" + web("visit-shared.js") + "\n({tile, details});",
     {document, CSS: {supports: () => supports}, location: {origin: "https://example.org"}});
   const {tile, details} = visitor(true);
@@ -102,7 +106,13 @@ test("visitor thumbnails and enlarged details use clipping with or without catal
   assert.equal(media.children[0].className, "artwork-window");
   assert.equal(media.children[0].children[0].children[0].crossOrigin, "anonymous");
   details(work);
-  assert.equal(detailBody.children[1].children[0].className, "artwork-window");
+  const enlarged = detailBody.children[1];
+  assert.equal(enlarged.children[0].className, "artwork-window");
+  assert.equal(enlarged.tag, "button");
+  assert.equal(enlarged.attributes["aria-label"], "画像を閉じる");
+  assert.equal(dialog.open, true);
+  enlarged.events.click();
+  assert.equal(dialog.open, false);
   assert.equal(tile(work, {trim: false}).children[0].children[0].tag, "img");
 
   const legacy = visitor(false);

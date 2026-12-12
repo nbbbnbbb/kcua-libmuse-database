@@ -64,6 +64,7 @@ dialog::backdrop{background:#0c0c0ade}.detail-bar{display:flex;align-items:cente
 .close{color:var(--ink);padding-inline:.3rem}.close span{margin-left:.4em;color:var(--accent)}
 #detail-body h2{font:500 clamp(1.18rem,3vw,2rem)/1.4 var(--serif);padding-top:.75rem;overflow-wrap:anywhere}
 .detail-media{margin:.65rem 0;background:#211f1a;min-height:3rem;max-height:67vh;max-height:67dvh;display:grid;place-items:center;overflow:auto}
+button.detail-media{width:100%;border:0;padding:0;cursor:zoom-out}
 .detail-media>img{display:block;max-width:100%;max-height:66vh;max-height:66dvh;object-fit:contain}.detail-media p{padding:.75rem;color:var(--muted)}
 .detail-media .artwork-window{container-type:inline-size;height:auto}
 .detail-media .artwork-crop{width:min(100cqw,calc(66dvh * var(--crop-ratio,1)))}

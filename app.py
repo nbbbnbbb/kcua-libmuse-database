@@ -29,6 +29,7 @@ CATALOG = DATA / "catalog.sqlite3"
 REVIEW = DATA / "research.sqlite3"
 STATIC = {
     "/": ROOT / "web" / "index.html",
+    "/index.html": ROOT / "web" / "index.html",
     "/favicon.png": ROOT / "web" / "favicon.png",
     "/style.css": ROOT / "web" / "style.css",
     "/app.js": ROOT / "web" / "app.js",
@@ -53,6 +54,7 @@ STATIC = {
     "/visit.css": ROOT / "web" / "visit.css",
     "/visit.js": ROOT / "web" / "visit.js",
     "/visit-shared.js": ROOT / "web" / "visit-shared.js",
+    "/visit-filters.js": ROOT / "web" / "visit-filters.js",
     "/visit-idle-reload.js": ROOT / "web" / "visit-idle-reload.js",
     "/visit-config.js": ROOT / "web" / "visit-config.js",
     "/visit-admin.html": ROOT / "web" / "visit-admin.html",

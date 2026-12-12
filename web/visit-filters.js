@@ -167,7 +167,8 @@ function wireVisitFilters({defaultImages = true, onChange}) {
       }
       for (const tag of state.tags) if (!counts.has(tag)) counts.set(tag, {label: tag, count: 0});
       const sorted = [...counts].sort(([, a], [, b]) => b.count - a.count || a.label.localeCompare(b.label, "ja"));
-      tagButtons.replaceChildren(...sorted.map(([key, {label}]) => chip(label, "tag", key)));
+      tagButtons.replaceChildren(...sorted.map(([key, {label, count}]) =>
+        chip(`${label}（${nf.format(count)}件）`, "tag", key)));
       tagBar.hidden = sorted.length === 0;
       expandTags.hidden = sorted.length < 2;
       refresh();
