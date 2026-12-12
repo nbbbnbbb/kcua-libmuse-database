@@ -8,7 +8,7 @@
   <title>ギャラリー・年表の表示設定｜画の時代、絵の呼吸</title>
   <script src="./chronology-settings.js?v=1" defer></script>
   <script src="./visit-config.js?v=typography-1" defer></script>
-  <script src="./visit-admin.js?v=typography-1" defer></script>
+  <script src="./visit-admin.js?v=one-click-publish-1" defer></script>
   <style>
     :root{color-scheme:dark;--ground:#171714;--panel:#22221e;--ink:#f2eee4;--sub:#c2bbae;--line:#444039;--accent:#e7bc84}
     *,*::before,*::after{box-sizing:border-box}
@@ -46,10 +46,12 @@
     .frame h2{font-size:1rem;margin-bottom:.25rem}
     .frame .actions{margin-top:.65rem}
     .frame input{min-width:10rem;max-width:100%}
+    .frame input[type=checkbox]{min-width:auto}
+    #publish-visit .actions{margin-top:0}
     a{color:var(--muted,var(--sub));font-size:.85rem;text-underline-offset:.2em}
     :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
     #visit-admin-status{color:var(--accent);min-height:1.5em;margin-top:.6rem;font-size:.84rem}
-    @media(max-width:520px){fieldset{grid-template-columns:1fr}.frame input{width:100%}}
+    @media(max-width:520px){fieldset{grid-template-columns:1fr}.frame input[type=password]{width:100%}}
   </style>
 </head>
 <body>
@@ -106,14 +108,16 @@
     <section class="frame" aria-labelledby="publish-title">
       <h2 id="publish-title">公開版に適用</h2>
       <p class="hint" id="publish-hint">公開設定の保存先を確認しています…</p>
-      <div class="actions" id="verify-visit" hidden>
-        <input type="password" id="visit-key" aria-label="公開設定の管理キー" placeholder="公開設定の管理キー" autocomplete="off" spellcheck="false" autocapitalize="off">
-        <button type="button" id="verify-key">管理権限を確認</button>
-      </div>
-      <div class="actions" id="publish-visit" hidden>
-        <button type="button" class="primary" id="publish-settings">公開版の既定値として保存</button>
-        <button type="button" id="lock-settings">管理操作を終了</button>
-      </div>
+      <form id="publish-visit" hidden>
+        <div id="visit-key-fields">
+          <input type="password" id="visit-key" aria-label="公開設定の管理キー" placeholder="公開設定の管理キー" autocomplete="off" spellcheck="false" autocapitalize="off">
+          <label class="toggle" id="remember-visit-browser" hidden><input type="checkbox" id="visit-remember">このブラウザーを30日間記憶する</label>
+        </div>
+        <div class="actions">
+          <button type="submit" class="primary" id="publish-settings">公開版に反映</button>
+          <button type="button" id="lock-settings" hidden>管理操作を終了</button>
+        </div>
+      </form>
       <p id="visit-admin-status" role="status" aria-live="polite"></p>
     </section>
   </main>
