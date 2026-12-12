@@ -170,7 +170,7 @@ function renderSection(period) {
     const start = eraLabel(from), end = eraLabel(endOfPeriod(from));
     header.append(el("p", start === end ? start : `${start} — ${end}`, "period-era"));
   }
-  const content = el("div", "", "period-content");
+  const content = el("div", "", events.length ? "period-content with-history" : "period-content");
   const gallery = el("div", "", "period-works");
   if (exact.length) gallery.append(makeGallery(exact, `${label}の作品`));
   if (ranges.length) {
@@ -274,7 +274,7 @@ function restoreTimelineLocation() {
 
 function updateFilters() {
   const year = active?.from;
-  const keepPosition = $("#timeline-axis").getBoundingClientRect().top <= 0;
+  const keepPosition = $("#timeline-axis").getBoundingClientRect().top <= $(".visit-header").getBoundingClientRect().bottom;
   view = {step: Number($("#step").value), year: keepPosition ? year : undefined};
   renderTimeline();
   if (keepPosition && year !== undefined) {

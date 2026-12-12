@@ -6,6 +6,7 @@ const nf=new Intl.NumberFormat("ja-JP");
 const canon=(value)=>String(value??"").normalize("NFKC").trim().toLowerCase();
 const label=(v, fallback)=>String(v??"").trim() || fallback;
 let catalogOrigin=location.origin;
+const canCropImages=CSS.supports("width","1cqw");
 
 function el(tag,text,className){
   const node=document.createElement(tag);
@@ -81,7 +82,7 @@ function imageInto(node,work,eager,trim=true){
   img.loading=eager?"eager":"lazy";
   img.decoding="async";
   let frame;
-  if(trim){
+  if(trim&&canCropImages){
     frame=el("span","","artwork-window");
     const crop=el("span","","artwork-crop");
     frame.append(crop);

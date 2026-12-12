@@ -93,8 +93,9 @@ test("visitor thumbnails and enlarged details use clipping with or without catal
   }
   const detailBody = createElement("div");
   const document = {createElement, querySelector: (selector) => selector === "#detail-body" ? detailBody : createElement("dialog")};
-  const {tile, details} = vm.runInNewContext(cropSource + "\n" + web("visit-shared.js") + "\n({tile, details});",
-    {document, location: {origin: "https://example.org"}});
+  const visitor = (supports) => vm.runInNewContext(cropSource + "\n" + web("visit-shared.js") + "\n({tile, details});",
+    {document, CSS: {supports: () => supports}, location: {origin: "https://example.org"}});
+  const {tile, details} = visitor(true);
   const work = {id: "123", image: "/sample.jpg", kinds: []};
   const media = tile(work).children[0];
   assert.equal(media.children[0].className, "artwork-window");
@@ -102,4 +103,9 @@ test("visitor thumbnails and enlarged details use clipping with or without catal
   details(work);
   assert.equal(detailBody.children[1].children[0].className, "artwork-window");
   assert.equal(tile(work, {trim: false}).children[0].children[0].tag, "img");
+
+  const legacy = visitor(false);
+  assert.equal(legacy.tile(work).children[0].children[0].tag, "img");
+  legacy.details(work);
+  assert.equal(detailBody.children[1].children[0].tag, "img");
 });
