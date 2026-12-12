@@ -62,14 +62,18 @@ function groupTimeline(works, events, requestedYear = undefined) {
   return [...[...periods.values()].sort((a, b) => a.from - b.from), undated];
 }
 
+function isExhibited(work) {
+  return Boolean(work.phaseOne?.length);
+}
+
 function makeGallery(works, label) {
   const carousel = el("div", "", "timeline-carousel");
   const gallery = el("div", "", "timeline-gallery");
   gallery.setAttribute("role", "group");
   gallery.setAttribute("aria-label", `${label}（${nf.format(works.length)}点）`);
-  // Keep a work linked from the gallery visible in the first group of cards.
-  const linked = view.work && works.indexOf(view.work);
-  const ordered = linked > 0 ? [view.work, ...works.slice(0, linked), ...works.slice(linked + 1)] : works;
+  // Keep the linked work first, then show exhibition works before other cards.
+  const priority = work => work === view.work ? 2 : Number(isExhibited(work));
+  const ordered = [...works].sort((a, b) => priority(b) - priority(a));
   function append(count) {
     const from = gallery.childElementCount;
     for (const work of ordered.slice(from, from + count)) {
@@ -215,12 +219,12 @@ function renderSection(period, imagesOnly) {
   const content = el("div", "", events.length ? "period-content with-history" : "period-content");
   const gallery = el("div", "", "period-works");
   const visible = work => !imagesOnly || work.image || work === view.work;
-  const visibleExact = exact.filter(visible);
-  const visibleRanges = ranges.filter(visible);
-  if (visibleExact.length) gallery.append(makeGallery(visibleExact, `${label}の作品`));
+  const visibleWorks = [...exact, ...ranges.filter(isExhibited)].filter(visible);
+  const visibleRanges = ranges.filter(work => !isExhibited(work) && visible(work));
+  if (visibleWorks.length) gallery.append(makeGallery(visibleWorks, `${label}の作品`));
   if (visibleRanges.length) {
     const details = el("details", "", "timeline-ranges");
-    details.open = !visibleExact.length || visibleRanges.includes(view.work);
+    details.open = !visibleWorks.length || visibleRanges.includes(view.work);
     details.append(el("summary", `制作年代に幅のある作品（${nf.format(visibleRanges.length)}点）`),
       makeGallery(visibleRanges, `${label}に始まる制作年代に幅のある作品`));
     gallery.append(details);
@@ -346,6 +350,9 @@ async function initializeTimeline() {
     const preview = new URLSearchParams(location.search).get("preview") === "1";
     const [works, settings] = await Promise.all([loadVisitWorks(), loadVisitSettings({preview})]);
     applyVisitTypography(settings);
+    const style = document.documentElement.style;
+    style.setProperty("--timeline-exhibit-border-color", settings.timelineExhibitBorderColor);
+    style.setProperty("--timeline-exhibit-border-width", `${settings.timelineExhibitBorderWidth}px`);
     publishedEventSettings = settings.timelineEvents;
     publishedStep = settings.timelineStep;
     filters.setTags(works);
