@@ -349,28 +349,19 @@ function updateCounts() {
   $("#compareCount").textContent = number.format(state.compare.filter((id) => state.byId.has(id)).length);
 }
 
-function cropBounds(work) {
-  if (!work?.image_bounds || !work.pixels) return null;
-  const [left, top, right, bottom] = work.image_bounds;
-  const [width, height] = work.pixels;
-  return [left, top, right, bottom].every(Number.isFinite)
-    && left >= 0 && top >= 0 && right > left && right <= width && bottom > top && bottom <= height
-    ? work.image_bounds : null;
-}
+const cropBounds = (work) => ArtworkCrop.recorded(work);
 
-function imageMarkup(work, eager = false, showMargins = false) {
+function imageMarkup(work, eager = false, showMargins = false, inClosedFolder = false) {
   if (!work.image) return `<span class="no-image">${escape(imageStatus(work))}</span>`;
-  const image = `<img src="${escape(work.image)}" alt="" decoding="async" loading="${eager ? "eager" : "lazy"}" data-work-image="${work.id}">`;
-  const bounds = showMargins ? null : cropBounds(work);
-  if (!bounds) return image;
-  const [left, top, right, bottom] = bounds;
-  const [width, height] = work.pixels;
-  const croppedWidth = right - left;
-  const croppedHeight = bottom - top;
-  return `<span class="artwork-window" style="--crop-ratio:${croppedWidth / croppedHeight}">
-    <span class="artwork-crop" style="--image-width:${100 * width / croppedWidth}%;--image-height:${100 * height / croppedHeight}%;
-      --image-left:${-100 * left / croppedWidth}%;--image-top:${-100 * top / croppedHeight}%">${image}</span>
-  </span>`;
+  const source = inClosedFolder ? "data-folder-src" : "src";
+  const image = `<img ${showMargins ? "" : 'crossorigin="anonymous"'} ${source}="${escape(work.image)}" alt=""
+    decoding="async" loading="${eager ? "eager" : "lazy"}" data-work-image="${work.id}">`;
+  if (showMargins) return image;
+  const [width, height] = work.pixels || [];
+  const initial = cropBounds(work) || [0, 0, width, height];
+  const style = width > 0 && height > 0 ? Object.entries(ArtworkCrop.properties(width, height, initial))
+    .map(([name, value]) => `${name}:${value}`).join(";") : "";
+  return `<span class="artwork-window" style="${style}"><span class="artwork-crop">${image}</span></span>`;
 }
 
 function imageStatus(work) {
@@ -732,10 +723,8 @@ function openDetail(id) {
 }
 
 function viewerBounds(image) {
-  const work = state.viewerWork;
-  const matches = work?.pixels?.[0] === image.naturalWidth && work.pixels[1] === image.naturalHeight;
-  const bounds = matches && !$("#viewerMargins").checked ? cropBounds(work) : null;
-  return bounds || [0, 0, image.naturalWidth, image.naturalHeight];
+  return $("#viewerMargins").checked ? [0, 0, image.naturalWidth, image.naturalHeight]
+    : ArtworkCrop.bounds(state.viewerWork, image);
 }
 
 function zoomViewer(scale) {
@@ -775,6 +764,9 @@ let viewerRestore;
 function initializeViewerImage() {
   // A cached image can already be complete when opened and still dispatch load afterward.
   if (!$("#viewer").open || $("#zoomReadout").textContent) return;
+  const image = $("#viewerImage");
+  const [left, top, right, bottom] = ArtworkCrop.bounds(state.viewerWork, image);
+  $("#viewerMarginOption").hidden = !left && !top && right === image.naturalWidth && bottom === image.naturalHeight;
   if (viewerRestore?.scale != null) {
     zoomViewer(viewerRestore.scale);
     $("#viewerPan").scrollTo(...viewerRestore.pan);
@@ -791,12 +783,13 @@ function openViewer(id, view) {
   $("#viewerViewport").removeAttribute("style");
   viewerRestore = view;
   $("#viewerMargins").checked = Boolean(view?.margins);
-  $("#viewerMarginOption").hidden = !cropBounds(work);
+  $("#viewerMarginOption").hidden = true;
   image.alt = titleOf(work);
   $("#viewerTitle").textContent = titleOf(work);
   $("#viewerAddToList").dataset.addToList = id;
   $("#zoomReadout").textContent = "";
   if (!$("#viewer").open) $("#viewer").showModal();
+  image.crossOrigin = "anonymous";
   image.src = work.image;
   if (image.complete && image.naturalWidth) initializeViewerImage();
 }
@@ -1213,7 +1206,7 @@ function renderCompare() {
     ${measured.length ? `${sizeSlider("compareScale", "縮尺", scale, dimensionScaleRange, scaleLabel(scale))}
       <button type="button" id="autoScale">画面に合わせる</button>
       ${dimensionRuler(scale)}` : ""}
-    ${items.some(cropBounds) ? `<label class="checkbox"><input type="checkbox" data-dimension-control="showMargins" ${state.showMargins ? "checked" : ""}>配信画像の余白を表示</label>` : ""}
+    ${items.some(hasImage) ? `<label class="checkbox"><input type="checkbox" data-dimension-control="showMargins" ${state.showMargins ? "checked" : ""}>配信画像の余白を表示</label>` : ""}
   </div>
   ${wrapped ? `<div class="compare-strip" tabindex="0" role="region" aria-label="作品の寸法比較">
     ${measured.length ? `<div class="compare-row">${measured.map((work, index) => comparisonItem(work, index, measured.length)).join("")}</div>` : ""}
@@ -1749,8 +1742,18 @@ function bindEvents() {
   new ResizeObserver(() => {
     $("#comparePanel").style.setProperty("--sidebar-height", `${sidebar.offsetHeight}px`);
   }).observe(sidebar);
+  document.addEventListener("load", (event) => {
+    const image = event.target;
+    if (image.dataset?.workImage) ArtworkCrop.updateFrame(image, visibleWork(image.dataset.workImage));
+  }, true);
   document.addEventListener("error", (event) => {
     if (!event.target.dataset?.workImage) return;
+    if (ArtworkCrop.retryWithoutCors(event.target)) return;
+    const folderImage = event.target.closest(".gallery-folder-image");
+    if (folderImage) {
+      folderImage.remove();
+      return;
+    }
     const replacement = document.createElement("span");
     replacement.className = "no-image";
     replacement.textContent = "画像を読み込めません";
@@ -1767,7 +1770,9 @@ function bindEvents() {
   $("#closeDetail").addEventListener("click", () => $("#detailDialog").close());
   $("#closeViewer").addEventListener("click", () => $("#viewer").close());
   $("#viewerImage").addEventListener("load", initializeViewerImage);
-  $("#viewerImage").addEventListener("error", () => toast("画像を読み込めません。"));
+  $("#viewerImage").addEventListener("error", (event) => {
+    if (!ArtworkCrop.retryWithoutCors(event.target)) toast("画像を読み込めません。");
+  });
   $("#viewerMargins").addEventListener("change", fitViewer);
   $("#fitImage").addEventListener("click", fitViewer);
   $("#actualImage").addEventListener("click", () => zoomViewer(1));

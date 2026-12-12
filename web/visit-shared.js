@@ -2,7 +2,6 @@
 
 const $ = (selector) => document.querySelector(selector);
 const scopeGroups={A:"卒業制作",B:"卒業制作",C:"卒業制作",D:"卒業制作",E:"絵手本",F:"絵手本",H:"模本",copy:"模本",G:"参考資料",I:"参考資料",J:"参考資料",K:"参考資料",N:"参考資料",east:"日本・東洋画",recovered:"日本・東洋画"};
-const trimCache=new Map();
 const nf=new Intl.NumberFormat("ja-JP");
 const canon=(value)=>String(value??"").normalize("NFKC").trim().toLowerCase();
 const label=(v, fallback)=>String(v??"").trim() || fallback;
@@ -68,82 +67,41 @@ function prepare(row){
     row.first_year>0&&row.last_year>=row.first_year&&row.last_year<=9999;
   return {id:String(row.id??""),title,artist,date,kinds,tags,image:imageURL(row.image),credit:label(row.image_credit,""),
     ratio:Number.isFinite(ratio)&&ratio>0 ? ratio : null,size:label(row.size_label,""),
-    bounds:row.image_bounds,pixels:row.pixels,
+    image_bounds:row.image_bounds,pixels:row.pixels,
     firstYear:dated?row.first_year:null,lastYear:dated?row.last_year:null,
     search:canon([title,artist,row.id,date,...kinds,...tags].join(" "))};
 }
 function artworkRatio(work){
   return Math.max(.05,Math.min(50,work.ratio??1.25));
 }
-function catalogWhiteBorder(work,img){
-  if(!Array.isArray(work.bounds)||work.bounds.length!==4||
-     !Array.isArray(work.pixels)||work.pixels.length!==2)return null;
-  const [w,h]=work.pixels, [l,t,r,b]=work.bounds;
-  if(w!==img.naturalWidth||h!==img.naturalHeight||
-     ![l,t,r,b].every(Number.isInteger)||l<0||t<0||r>w||b>h||r-l<4||b-t<4)return null;
-  return l||t||r<w||b<h?[100*t/h,100*(w-r)/w,100*(h-b)/h,100*l/w]:null;
-}
-function detectWhiteBorder(img, physicalRatio) {
-  const scale=Math.min(1,420/Math.max(img.naturalWidth,img.naturalHeight));
-  const w=Math.round(img.naturalWidth*scale), h=Math.round(img.naturalHeight*scale);
-  if(Math.min(w,h)<24)return null;
-  const canvas=document.createElement("canvas"); canvas.width=w; canvas.height=h;
-  const ctx=canvas.getContext("2d",{willReadFrequently:true});
-  ctx.drawImage(img,0,0,w,h); const {data}=ctx.getImageData(0,0,w,h);
-  const border=(vertical,reverse)=>{
-    const length=vertical?w:h, span=vertical?h:w;
-    // Catalog thumbnails are square with added white bars even for long scrolls.
-    const max=Math.floor(length*(Math.abs(w/h-1)<.02?.48:.16));
-    let k=0;
-    for(;k<max;k++){
-      let bad=0;
-      for(let j=Math.floor(span*.03);j<Math.ceil(span*.97);j++){
-        const axis=reverse?length-k-1:k;
-        const i=4*(vertical?j*w+axis:axis*w+j);
-        const a=data[i], b=data[i+1], c=data[i+2];
-        if(data[i+3]<253 || Math.min(a,b,c)<247 || Math.max(a,b,c)-Math.min(a,b,c)>5)bad++;
-        if(bad>span*.006)break;
-      }
-      if(bad>span*.006)break;
-    }
-    return k>=4&&k<max ? Math.max(0,k-2) : 0;
-  };
-  let left=border(true,false), right=border(true,true), top=border(false,false), bottom=border(false,true);
-  const balanced=(a,b)=>a>0&&b>0&&Math.min(a,b)>=.45*Math.max(a,b);
-  if(!balanced(left,right))left=right=0;
-  if(!balanced(top,bottom))top=bottom=0;
-  if(![left,right,top,bottom].some(Boolean))return null;
-  // If catalog proportions are close to the frame already, don't trade them for a crop.
-  if(physicalRatio) {
-    const delta=(actual)=>Math.abs(Math.log(actual/physicalRatio));
-    if(delta((w-left-right)/(h-top-bottom))>delta(w/h)+.12)return null;
-  }
-  return [100*top/h,100*right/w,100*bottom/h,100*left/w];
-}
-function imageInto(node,work,eager,trim=false){
+function imageInto(node,work,eager,trim=true){
   if(!work.image){node.append(el("span","画像はありません"));return;}
   const img=el("img");
   img.alt=eager?work.title:"";
   img.loading=eager?"eager":"lazy";
   img.decoding="async";
-  if(trim&&CSS.supports("object-view-box","inset(1%)")){
+  let frame;
+  if(trim){
+    frame=el("span","","artwork-window");
+    const crop=el("span","","artwork-crop");
+    frame.append(crop);
+    crop.append(img);
+    const [width,height]=work.pixels||[];
+    if(width>0&&height>0){
+      const initial=ArtworkCrop.recorded(work)||[0,0,width,height];
+      for(const [name,value] of Object.entries(ArtworkCrop.properties(width,height,initial))) frame.style.setProperty(name,value);
+    }
     img.crossOrigin="anonymous";
-    img.addEventListener("load",()=>{
-      try{
-        if(!trimCache.has(work.id))trimCache.set(work.id,catalogWhiteBorder(work,img)??detectWhiteBorder(img,work.ratio));
-        const margins=trimCache.get(work.id);
-        if(margins){img.style.objectViewBox="inset("+margins.map(n=>n.toFixed(3)+"%").join(" ")+")";img.dataset.trimmed="true";}
-      }catch{/* An unreadable source stays uncropped. */}
-    });
+    img.addEventListener("load",()=>ArtworkCrop.updateFrame(img,work));
   }
   img.addEventListener("error",()=>{
-    if(img.hasAttribute("crossorigin")){img.removeAttribute("crossorigin");img.src=work.image;return;}
-    img.replaceWith(el("span","画像を表示できませんでした。"));
+    if(!ArtworkCrop.retryWithoutCors(img)) (frame||img).replaceWith(el("span","画像を表示できませんでした。"));
   });
   img.src=work.image;
-  node.append(img);
+  node.append(frame||img);
+  return img;
 }
-function tile(work,{clone=false,trim=false,showDate=false,onOpen=details}={}){
+function tile(work,{clone=false,trim=true,showDate=false,onOpen=details}={}){
   const button=el("button","","tile"+(work.image?"":" no-image")), media=el("span","","media");
   button.type="button";
   button.setAttribute("aria-label",[work.title,work.artist,...(showDate?[work.date]:[])].join("｜"));
@@ -158,9 +116,9 @@ function tile(work,{clone=false,trim=false,showDate=false,onOpen=details}={}){
   button.addEventListener("click",()=>onOpen(work));
   return button;
 }
-function details(work,relatedLink){
+function details(work,relatedLink,trim=true){
   const host=$("#detail-body"), title=el("h2",work.title), media=el("div","","detail-media"), info=el("dl");
-  title.id="work-title";imageInto(media,work,true);
+  title.id="work-title";imageInto(media,work,true,trim);
   const fields=[["作家",work.artist],["制作年",work.date],["寸法",work.size],["資料番号",work.id],["資料の種類",work.kinds.join("・")]];
   if(work.credit)fields.push(["画像クレジット",work.credit]);
   for(const [key,value] of fields)if(value)info.append(el("dt",key),el("dd",value));

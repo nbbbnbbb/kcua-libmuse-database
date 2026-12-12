@@ -97,7 +97,7 @@ function openGalleryWork(work){
   const params=new URLSearchParams({year:work.firstYear??"undated",work:work.id});
   const link=el("a","年表で見る","visit-detail-link");
   link.href="./visit-timeline.html#"+params;
-  details(work,link);
+  details(work,link,settings.trim);
 }
 function shareState(){
   const state=new URLSearchParams();
@@ -125,9 +125,8 @@ function openLinkedWork(){
 function showExhibitCover(){
   const cover=$("#exhibit-cover"), work=works.find((item)=>item.id==="116040001000");
   if(!work?.image)return;
-  const image=cover.querySelector("img");
+  const image=imageInto(cover.querySelector(".exhibit-cover-image"),work,true,settings.trim);
   image.addEventListener("load",()=>{cover.hidden=false;},{once:true});
-  image.src=work.image;
 }
 function render(reset=true,updateURL=true){
   if(updateURL)shareState();

@@ -301,9 +301,6 @@ function bindGalleryDisplaySettings() {
     if (folder.open) syncGalleryFolderPreviews(folder);
     else syncGalleryFolderPreview(folder);
   }, true);
-  grid.addEventListener("error", (event) => {
-    if (event.target.matches?.("img[data-folder-thumb]")) event.target.hidden = true;
-  }, true);
   const dialog = $("#gallerySettingsDialog");
   const form = $("#galleryDisplayForm");
   const publish = $("#galleryPublishSettings");
@@ -519,7 +516,7 @@ function galleryFolderPreview(group) {
   }
   if (!images.length) return "";
   return `<span class="gallery-folder-preview" aria-hidden="true">${images.map((work) =>
-    `<img data-folder-thumb data-folder-src="${escape(work.image)}" alt="" loading="lazy" decoding="async" width="64" height="54">`).join("")}</span>`;
+    `<span class="gallery-folder-image">${imageMarkup(work, false, false, true)}</span>`).join("")}</span>`;
 }
 
 // These headings summarize catalog entries, not the current search results or official group names.

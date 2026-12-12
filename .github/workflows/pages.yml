@@ -1,6 +1,8 @@
 name: Deploy public catalog
 
 on:
+  pull_request:
+    branches: [main]
   push:
     branches: [main]
   workflow_dispatch:
@@ -9,11 +11,19 @@ permissions:
   contents: read
 
 concurrency:
-  group: catalog-pages
+  group: ${{ github.event_name == 'pull_request' && format('catalog-pages-pr-{0}', github.event.pull_request.number) || 'catalog-pages' }}
   cancel-in-progress: false
 
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Run image crop and interactive catalog regressions
+        run: node --test tests/*.cjs
   deploy:
+    needs: test
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       contents: read

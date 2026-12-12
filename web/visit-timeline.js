@@ -1,14 +1,14 @@
 "use strict";
 
-const initialYear = 1910;
 const initialStep = 5;
+const previewSize = 4;
 const batchSize = 16;
-const imageOptions = {trim: true, showDate: true};
 const trackInputs = [...document.querySelectorAll("[name=track]")];
-const eventsById = new Map(chronologyEvents.map((event) => [event.id, event]));
+const eventById = new Map(chronologyEvents.map((event) => [event.id, event]));
 const worksById = new Map();
-let datedWorks = [], undatedWorks = [], bounds, periods, view, exactWorks, rangeWorks;
-let loading = false, lastDatedYear = initialYear;
+let sortedWorks, bounds, active, loading = false, scrollFrame = 0;
+let sections = [];
+let view = {step: initialStep};
 
 function startOfPeriod(year) {
   return Math.max(bounds.min, Math.floor(year / view.step) * view.step);
@@ -26,171 +26,226 @@ function readTimelineLocation() {
   const params = new URLSearchParams(location.hash.slice(1));
   const step = Number(params.get("step"));
   const work = worksById.get(params.get("work"));
-  const requested = params.get("year");
-  const requestedYear = requested === "undated" ? null :
-    /^\d{1,4}$/.test(requested ?? "") ? Number(requested) : initialYear;
-  const target = work ? work.firstYear : requestedYear;
-  const year = target === null ? null : Math.max(bounds.min, Math.min(bounds.max, target));
-  const event = eventsById.get(Number(params.get("event")));
-  view = {year, step: [1, 5, 10, 50].includes(step) ? step : initialStep, event: null, work};
-  if (year !== null) lastDatedYear = year;
-  if (!work && event && year !== null && event.year >= startOfPeriod(year) && event.year <= endOfPeriod(year)) view.event = event;
+  const date = params.get("year");
+  const event = work ? null : eventById.get(Number(params.get("event")));
+  const requested = /^\d{1,4}$/.test(date ?? "") ? Number(date) : undefined;
+  const year = work ? work.firstYear : event ? event.year : date === "undated" ? null :
+    requested === undefined ? undefined : Math.max(bounds.min, Math.min(bounds.max, requested));
+  view = {step: [1, 5, 10, 50].includes(step) ? step : initialStep, year, work, event};
+  $("#step").value = view.step;
   if (work && !work.image) $("#images").checked = false;
-  if (view.event) trackInputs.find((input) => input.value === event.track).checked = true;
+  if (event) trackInputs.find((input) => input.value === event.track).checked = true;
 }
 
-function saveTimelineLocation() {
-  const params = new URLSearchParams({year: view.year ?? "undated"});
+function saveTimelineLocation(year, event) {
+  const params = new URLSearchParams({year: year ?? "undated"});
   if (view.step !== initialStep) params.set("step", view.step);
-  if (view.event) params.set("event", view.event.id);
-  if (view.work) params.set("work", view.work.id);
+  if (event) params.set("event", event.id);
   history.replaceState(null, "", "#" + params);
 }
 
-function getPeriods() {
-  const starts = new Set(chronologyEvents.map(({year}) => startOfPeriod(year)));
-  const bucket = (year) => Math.floor(year / view.step) * view.step;
-  for (const {firstYear, lastYear} of datedWorks) {
-    for (let year = bucket(firstYear); year <= lastYear; year += view.step) starts.add(Math.max(bounds.min, year));
+function groupTimeline(works, events, requestedYear = undefined) {
+  const periods = new Map();
+  const undated = {from: null, exact: [], ranges: [], events: []};
+  function period(year) {
+    const from = startOfPeriod(year);
+    if (!periods.has(from)) periods.set(from, {from, exact: [], ranges: [], events: []});
+    return periods.get(from);
   }
-  return [...starts].sort((a, b) => a - b);
-}
 
-function renderAxis() {
-  const from = view.year === null ? null : startOfPeriod(view.year);
-  const options = from === null || periods.includes(from) ? periods : [...periods, from].sort((a, b) => a - b);
-  const rail = $("#years");
-  rail.replaceChildren(...options.map((year) => {
-    const to = endOfPeriod(year);
-    const button = el("button", String(year));
-    button.type = "button";
-    button.dataset.year = year;
-    button.setAttribute("aria-label", periodLabel(year, to));
-    if (year === from) button.setAttribute("aria-current", "true");
-    return button;
-  }));
-  const current = rail.querySelector("[aria-current]");
-  if (current) rail.scrollLeft = current.offsetLeft + (current.offsetWidth - rail.clientWidth) / 2;
-  $("#previous").disabled = from === null || !periods.some((year) => year < from);
-  $("#next").disabled = from === null || !periods.some((year) => year > from);
-}
-
-function appendWorks(container, works, offset) {
-  for (const work of works.slice(offset, offset + batchSize)) {
-    const card = tile(work, imageOptions);
-    if (work === view.work) card.classList.add("highlighted");
-    container.append(card);
+  for (const work of works) {
+    if (work.firstYear === null) undated.exact.push(work);
+    else if (work.firstYear === work.lastYear) period(work.firstYear).exact.push(work);
+    else period(work.firstYear).ranges.push(work);
   }
+  for (const event of events) period(event.year).events.push(event);
+  if (Number.isInteger(requestedYear)) period(requestedYear);
+
+  return [...[...periods.values()].sort((a, b) => a.from - b.from), undated];
 }
 
-function renderWorks(works, container, more) {
-  container.replaceChildren();
-  appendWorks(container, works, 0);
-  more.hidden = works.length <= batchSize;
+function makeGallery(works) {
+  const host = el("div", "", "timeline-work-group");
+  if (!works.length) return host;
+  const gallery = el("div", "", "timeline-gallery");
+  // Keep a work linked from the gallery visible in the first group of cards.
+  const linked = view.work && works.indexOf(view.work);
+  const ordered = linked > 0 ? [view.work, ...works.slice(0, linked), ...works.slice(linked + 1)] : works;
+  const more = el("button", "", "more");
+  more.type = "button";
+  function append(count) {
+    const from = gallery.childElementCount;
+    for (const work of ordered.slice(from, from + count)) {
+      const card = tile(work, {showDate: true});
+      if (work === view.work) card.classList.add("highlighted");
+      gallery.append(card);
+    }
+    const remaining = ordered.length - gallery.childElementCount;
+    more.hidden = !remaining;
+    more.textContent = `この時期の作品をさらに見る（残り${nf.format(remaining)}点）`;
+    return gallery.children[from];
+  }
+  append(previewSize);
+  more.addEventListener("click", () => append(batchSize)?.focus());
+  host.append(gallery, more);
+  return host;
 }
 
-function showMore(works, container, more) {
-  const offset = container.childElementCount;
-  appendWorks(container, works, offset);
-  more.hidden = container.childElementCount >= works.length;
-  container.children[offset]?.focus();
-}
-
-function putLinkedWorkFirst(works) {
-  const index = works.indexOf(view.work);
-  if (index > 0) works.unshift(...works.splice(index, 1));
-  return works;
-}
-
-function renderEvents(from, to) {
-  const tracks = trackInputs.filter((input) => input.checked).map((input) => input.value);
-  const events = chronologyEvents.filter((event) => tracks.includes(event.track) && event.year >= from && event.year <= to);
-  $("#events").replaceChildren(...events.map((event) => {
+function makeEvents(events, from) {
+  const aside = el("aside", "", "period-history");
+  const title = el("h3", "同時代の出来事");
+  title.id = `events-${from}`;
+  aside.setAttribute("aria-labelledby", title.id);
+  const list = el("ul", "", "timeline-events");
+  for (const event of events) {
     const entry = el("li", "", "timeline-event");
-    const button = el("button", "", "event-button");
-    const active = view.event === event;
-    button.type = "button";
-    button.dataset.event = event.id;
-    button.setAttribute("aria-expanded", String(active));
-    button.setAttribute("aria-controls", `event-${event.id}`);
-    button.append(el("span", `${event.year}年 ・ ${chronologyTracks[event.track]}`, "event-year"), el("strong", event.title));
-    const detail = el("div", "", "event-detail");
+    const detail = el("details");
     detail.id = `event-${event.id}`;
-    detail.hidden = !active;
+    detail.open = view.event === event;
+    const summary = el("summary", "", "event-button");
+    summary.append(el("span", `${event.year}年 ・ ${chronologyTracks[event.track]}`, "event-year"), el("strong", event.title));
+    const body = el("div", "", "event-detail");
     const [source, url] = chronologySources[event.source];
     const link = el("a", source);
     link.href = url;
-    detail.append(el("p", event.description), link);
-    entry.append(button, detail);
-    return entry;
-  }));
-  $("#event-empty").hidden = events.length > 0;
+    body.append(el("p", event.description), link);
+    detail.append(summary, body);
+    entry.append(detail);
+    list.append(entry);
+  }
+  aside.append(title, list);
+  return aside;
 }
 
-function renderPeriod({resetRanges = false} = {}) {
-  const undated = view.year === null;
-  const from = undated ? null : startOfPeriod(view.year);
-  const to = undated ? null : endOfPeriod(view.year);
-  const year = view.event?.year;
-  const start = year ?? from, end = year ?? to;
+function renderSection(period) {
+  const {from, exact, ranges, events} = period;
+  const dated = from !== null;
+  const label = dated ? periodLabel(from, endOfPeriod(from)) : "制作年不詳";
+  const section = el("section", "", "timeline-period");
+  const header = el("div", "", "period-heading");
+  const title = el("h2", label);
+  section.id = dated ? `period-${from}` : "period-undated";
+  title.id = `${section.id}-title`;
+  title.tabIndex = -1;
+  section.setAttribute("aria-labelledby", title.id);
+  header.append(title);
+  if (dated) {
+    const start = eraLabel(from), end = eraLabel(endOfPeriod(from));
+    header.append(el("p", start === end ? start : `${start} — ${end}`, "period-era"));
+  }
+  const content = el("div", "", "period-content");
+  const gallery = el("div", "", "period-works");
+  if (exact.length) gallery.append(makeGallery(exact));
+  if (ranges.length) {
+    const details = el("details", "", "timeline-ranges");
+    details.open = !exact.length || ranges.includes(view.work);
+    details.append(el("summary", `制作年代に幅のある作品（${nf.format(ranges.length)}点）`), makeGallery(ranges));
+    gallery.append(details);
+  }
+  if (!exact.length && !ranges.length) {
+    gallery.append(el("p", "表示条件に合う作品はありません。", "period-empty"));
+  }
+  content.append(gallery);
+  if (events.length) content.append(makeEvents(events, from));
+  section.append(header, content);
+  return {from, label, section, title};
+}
+
+function setActive(item) {
+  if (!item || active === item) return;
+  active?.button?.removeAttribute("aria-current");
+  active = item;
+  $("#undated").setAttribute("aria-pressed", String(item.from === null));
+  const rail = $("#years");
+  if (item.button) {
+    item.button.setAttribute("aria-current", "true");
+    rail.scrollLeft = item.button.offsetLeft + (item.button.offsetWidth - rail.clientWidth) / 2;
+  }
+  const index = sections.indexOf(item);
+  $("#previous").disabled = index === 0;
+  $("#next").disabled = index === sections.length - 1;
+}
+
+function syncActive() {
+  scrollFrame = 0;
+  const cutoff = $("#timeline-axis").getBoundingClientRect().bottom + 48;
+  let low = 0, high = sections.length;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    if (sections[middle].section.getBoundingClientRect().top <= cutoff) low = middle + 1;
+    else high = middle;
+  }
+  setActive(sections[Math.max(0, low - 1)]);
+}
+
+function jumpTo(item, target = item?.title) {
+  if (!target) return;
+  setActive(item);
+  target.focus({preventScroll: true});
+  target.scrollIntoView({block: "start"});
+}
+
+function jumpToYear(year) {
+  const from = year === null ? null : startOfPeriod(year);
+  let item = sections.find((entry) => entry.from === from);
+  if (!item) {
+    view.year = year;
+    renderTimeline();
+    item = sections.find((entry) => entry.from === from);
+  }
+  $("#jump-year").value = year ?? "";
+  saveTimelineLocation(year);
+  jumpTo(item);
+}
+
+function renderTimeline() {
   const imagesOnly = $("#images").checked;
-  const visible = (work) => !imagesOnly || work.image;
-  const eraStart = undated ? "" : eraLabel(from);
-  const eraEnd = undated ? "" : eraLabel(to);
-  $("#period-title").textContent = undated ? "制作年不詳" : periodLabel(from, to);
-  $("#period-era").textContent = eraStart === eraEnd ? eraStart : `${eraStart} — ${eraEnd}`;
-  $("#jump-year").value = view.year ?? "";
-  $("#step").value = view.step;
-  $("#undated").setAttribute("aria-pressed", String(undated));
-  $("#all-period").hidden = !view.event;
-  $("#works-title").textContent = undated ? "制作年がわかっていない作品" :
-    view.event ? `${year}年の作品` : "この時期の作品";
-  $("#jump-to-events").hidden = undated;
-  $("#period-history").hidden = undated;
-  if (!undated) renderEvents(from, to);
-
-  exactWorks = putLinkedWorkFirst(undated ? undatedWorks.filter(visible) : datedWorks.filter((work) =>
-    work.firstYear === work.lastYear && work.firstYear >= start && work.firstYear <= end && visible(work)));
-  rangeWorks = undated ? [] : putLinkedWorkFirst(datedWorks.filter((work) => work.firstYear !== work.lastYear &&
-    work.firstYear <= end && work.lastYear >= start && visible(work)));
-  $("#work-status").textContent = exactWorks.length ? `${nf.format(exactWorks.length)}件` :
-    rangeWorks.length ? "制作年が単年で記録されている作品はありません。" : "表示条件に合う作品はありません。";
-  const ranges = $("#range-panel");
-  ranges.hidden = !rangeWorks.length;
-  if (resetRanges) ranges.open = !exactWorks.length || rangeWorks.includes(view.work);
-  $("#range-title").textContent = `制作年代に幅のある作品（${nf.format(rangeWorks.length)}件）`;
-  renderWorks(exactWorks, $("#exact"), $("#more-exact"));
-  renderWorks(rangeWorks, $("#ranges"), $("#more-ranges"));
-}
-
-function selectYear(year) {
-  if (year !== null) lastDatedYear = year;
-  view = {...view, year, event: null, work: null};
-  saveTimelineLocation();
-  renderAxis();
-  renderPeriod({resetRanges: true});
-}
-
-function selectEvent(event) {
-  view.event = view.event === event ? null : event;
-  if (view.event) lastDatedYear = view.year = event.year;
-  view.work = null;
-  saveTimelineLocation();
-  renderPeriod({resetRanges: true});
-  if (event) document.querySelector(`[data-event="${event.id}"]`)?.focus({preventScroll: true});
+  const tracks = new Set(trackInputs.filter((input) => input.checked).map((input) => input.value));
+  const works = imagesOnly ? sortedWorks.filter((work) => work.image) : sortedWorks;
+  const events = chronologyEvents.filter((event) => tracks.has(event.track));
+  sections = groupTimeline(works, events, view.year).map(renderSection);
+  const buttons = document.createDocumentFragment();
+  for (const item of sections) {
+    if (item.from === null) continue;
+    const button = el("button", String(item.from));
+    button.type = "button";
+    button.setAttribute("aria-label", item.label);
+    button.addEventListener("click", () => jumpToYear(item.from));
+    item.button = button;
+    buttons.append(button);
+  }
+  $("#years").replaceChildren(buttons);
+  $("#periods").replaceChildren(...sections.map(({section}) => section));
+  active = undefined;
+  syncActive();
 }
 
 function restoreTimelineLocation() {
   readTimelineLocation();
-  periods = getPeriods();
-  renderAxis();
-  renderPeriod({resetRanges: true});
-  const linked = $(".timeline-gallery .highlighted");
-  if (linked) requestAnimationFrame(() => {
-    if (!linked.isConnected) return;
-    linked.focus({preventScroll: true});
-    linked.scrollIntoView({block: "nearest"});
+  renderTimeline();
+  $("#jump-year").value = view.year ?? "";
+  if (view.year === undefined) return;
+  const from = view.year === null ? null : startOfPeriod(view.year);
+  const item = sections.find((entry) => entry.from === from);
+  const target = view.work ? item.section.querySelector(".highlighted") :
+    view.event ? item.section.querySelector(`#event-${view.event.id} summary`) : item.title;
+  requestAnimationFrame(() => {
+    if (target?.isConnected) jumpTo(item, target);
   });
+}
+
+function updateFilters() {
+  const year = active?.from;
+  const keepPosition = $("#timeline-axis").getBoundingClientRect().top <= 0;
+  view = {step: Number($("#step").value), year: keepPosition ? year : undefined};
+  renderTimeline();
+  if (keepPosition && year !== undefined) {
+    jumpToYear(year);
+  } else if (view.step !== initialStep) {
+    history.replaceState(null, "", "#step=" + view.step);
+  } else {
+    history.replaceState(null, "", location.pathname + location.search);
+  }
 }
 
 async function initializeTimeline() {
@@ -204,14 +259,12 @@ async function initializeTimeline() {
     bounds = {min: Math.min(...years), max: Math.max(...years)};
     for (const work of works) {
       worksById.set(work.id, work);
-      if (work.firstYear === null) undatedWorks.push(work);
-      else {
-        datedWorks.push(work);
+      if (work.firstYear !== null) {
         bounds.min = Math.min(bounds.min, work.firstYear);
         bounds.max = Math.max(bounds.max, work.lastYear);
       }
     }
-    datedWorks.sort((a, b) => a.firstYear - b.firstYear || a.id.localeCompare(b.id));
+    sortedWorks = works.sort((a, b) => (a.firstYear ?? Infinity) - (b.firstYear ?? Infinity) || a.id.localeCompare(b.id));
     $("#jump-year").min = bounds.min;
     $("#jump-year").max = bounds.max;
     $("#visit-timeline").hidden = false;
@@ -219,8 +272,6 @@ async function initializeTimeline() {
     $("#load-status").hidden = true;
   } catch {
     worksById.clear();
-    datedWorks = [];
-    undatedWorks = [];
     bounds = null;
     $("#visit-timeline").hidden = true;
     $("#load-status").textContent = "目録を読み込めませんでした。接続を確認してから、もう一度お試しください。";
@@ -230,48 +281,20 @@ async function initializeTimeline() {
   }
 }
 
-$("#years").addEventListener("click", (event) => {
-  const button = event.target.closest("[data-year]");
-  if (!button) return;
-  selectYear(Number(button.dataset.year));
-  $("#years [aria-current]").focus({preventScroll: true});
-});
-$("#previous").addEventListener("click", () => {
-  selectYear(periods.findLast((year) => year < startOfPeriod(view.year)));
-  if ($("#previous").disabled) $("#years [aria-current]").focus({preventScroll: true});
-});
-$("#next").addEventListener("click", () => {
-  selectYear(periods.find((year) => year > startOfPeriod(view.year)));
-  if ($("#next").disabled) $("#years [aria-current]").focus({preventScroll: true});
-});
+$("#previous").addEventListener("click", () => jumpToYear(sections[sections.indexOf(active) - 1].from));
+$("#next").addEventListener("click", () => jumpToYear(sections[sections.indexOf(active) + 1].from));
 $("#year-jump").addEventListener("submit", (event) => {
   event.preventDefault();
-  selectYear($("#jump-year").valueAsNumber);
+  jumpToYear($("#jump-year").valueAsNumber);
 });
-$("#step").addEventListener("change", (event) => {
-  view.step = Number(event.target.value);
-  periods = getPeriods();
-  selectYear(view.year);
-});
-$("#images").addEventListener("change", () => renderPeriod({resetRanges: true}));
-$("#undated").addEventListener("click", () => selectYear(view.year === null ? lastDatedYear : null));
-$("#jump-to-events").addEventListener("click", () => $("#events-title").focus());
-$("#jump-to-works").addEventListener("click", () => $("#works-title").focus());
-$("#events").addEventListener("click", (event) => {
-  const button = event.target.closest("[data-event]");
-  if (button) selectEvent(eventsById.get(Number(button.dataset.event)));
-});
-$("#all-period").addEventListener("click", () => selectEvent(view.event));
-for (const input of trackInputs) input.addEventListener("change", () => {
-  if (view.event?.track === input.value && !input.checked) {
-    view.event = null;
-    saveTimelineLocation();
-  }
-  renderPeriod();
-});
-$("#more-exact").addEventListener("click", () => showMore(exactWorks, $("#exact"), $("#more-exact")));
-$("#more-ranges").addEventListener("click", () => showMore(rangeWorks, $("#ranges"), $("#more-ranges")));
+$("#undated").addEventListener("click", () => jumpToYear(null));
+$("#step").addEventListener("change", updateFilters);
+$("#images").addEventListener("change", updateFilters);
+for (const input of trackInputs) input.addEventListener("change", updateFilters);
 $("#retry").addEventListener("click", initializeTimeline);
+window.addEventListener("scroll", () => {
+  if (sections.length && !scrollFrame) scrollFrame = requestAnimationFrame(syncActive);
+}, {passive: true});
 window.addEventListener("hashchange", () => { if (bounds) restoreTimelineLocation(); });
 wireVisitDialog();
 initializeTimeline();
