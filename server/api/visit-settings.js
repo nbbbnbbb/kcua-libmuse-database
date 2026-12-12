@@ -71,8 +71,9 @@ export function normalizeVisitSettings(value) {
 
 export function visitSettingsAPI(connect=neon, env=process.env) {
   const allowedOrigin=env.VISIT_SETTINGS_ORIGIN||env.GALLERY_DEFAULTS_ORIGIN||env.SHARED_LIST_ORIGIN||publicOrigin;
-  const token=env.GALLERY_DEFAULTS_ADMIN_TOKEN;
-  const adminAvailable=typeof token==="string" && /^[\x21-\x7e]{32,256}$/.test(token);
+  const adminTokens=[env.VISIT_SETTINGS_ADMIN_TOKEN,env.GALLERY_DEFAULTS_ADMIN_TOKEN]
+    .filter(token=>typeof token==="string" && /^[\x21-\x7e]{32,256}$/.test(token));
+  const adminAvailable=adminTokens.length>0;
   return {async fetch(request) {
     const method=request.method;
     const headers={
@@ -92,10 +93,10 @@ export function visitSettingsAPI(connect=neon, env=process.env) {
     }
     if(!["GET","POST","PUT"].includes(method))return respond({error:"未対応の操作です。"},405);
     if(new URL(request.url).search)return respond({error:"URLの形式を確認してください。"},400);
-    const adminAuthorized=method!=="GET" && writeOrigin && authorizeGalleryAdmin(request,token);
+    const adminToken=method!=="GET" && writeOrigin && adminTokens.find(token=>authorizeGalleryAdmin(request,token));
     if(method!=="GET"){
-      const sessionAuthorized=method==="PUT" && writeOrigin && adminAvailable && authorizeVisitSession(request,token,allowedOrigin);
-      if(!adminAuthorized&&!sessionAuthorized)return respond({error:"公開設定を変更する権限がありません。"},403);
+      if(!adminToken&&(method!=="PUT"||!writeOrigin||!adminTokens.some(token=>authorizeVisitSession(request,token,allowedOrigin))))
+        return respond({error:"公開設定を変更する権限がありません。"},403);
       if(method==="POST")return respond({authorized:true});
     }
     try {
@@ -126,7 +127,7 @@ export function visitSettingsAPI(connect=neon, env=process.env) {
           revision = revision + 1 WHERE id = 1 AND revision = ${previous} RETURNING settings, revision`;
       if(!row)return respond({error:"別の設定が先に保存されました。再読み込みして内容をご確認ください。"},409);
       const result={version:1,settings:normalizeVisitSettings(row.settings) ?? settings,revision:row.revision};
-      if(adminAuthorized && data.requestSession===true)result.session=createVisitSession(token,allowedOrigin);
+      if(adminToken && data.requestSession===true)result.session=createVisitSession(adminToken,allowedOrigin);
       return respond(result);
     } catch(error){
       console.error("Visit settings unavailable",error?.code??error?.name);
