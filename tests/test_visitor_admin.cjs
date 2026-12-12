@@ -8,6 +8,7 @@ const vm = require("node:vm");
 const root = path.join(__dirname, "..");
 const origin = "https://nbbbnbbb.github.io";
 const adminKey = "a".repeat(48);
+const visitAdminKey = "c".repeat(48);
 const settings = {
   ...JSON.parse(readFileSync(path.join(root, "web", "visit-config.json"), "utf8")).settings,
   timelineExhibitBorderColor: "#2288cc",
@@ -34,7 +35,7 @@ test("visitor publishing issues a temporary credential that can only update visi
   };
   const authorizeGalleryAdmin = loadAPI("gallery-defaults");
   const visitSettingsAPI = loadAPI("visit-settings", {neon: connect, Date: {now: () => now}, authorizeGalleryAdmin});
-  const live = visitSettingsAPI(connect, {GALLERY_DEFAULTS_ADMIN_TOKEN: adminKey});
+  let live = visitSettingsAPI(connect, {GALLERY_DEFAULTS_ADMIN_TOKEN: adminKey});
   const request = (method, key, revision, requestOrigin = origin) => new Request("https://example.test/api/visit-settings", {
     method,
     headers: {Origin: requestOrigin, Authorization: `Bearer ${key}`, "Content-Type": "application/json"},
@@ -50,6 +51,11 @@ test("visitor publishing issues a temporary credential that can only update visi
   assert.equal(revision, 1);
   assert.equal(session.expiresAt, now + 30 * 24 * 60 * 60 * 1000);
   assert.ok(!session.token.includes(adminKey));
+
+  live = visitSettingsAPI(connect, {GALLERY_DEFAULTS_ADMIN_TOKEN: adminKey, VISIT_SETTINGS_ADMIN_TOKEN: visitAdminKey});
+  assert.equal((await live.fetch(request("POST", adminKey))).status, 200);
+  assert.equal((await live.fetch(request("POST", visitAdminKey))).status, 200);
+  assert.equal(authorizeGalleryAdmin(request("PUT", visitAdminKey, revision), adminKey), false);
 
   assert.equal(authorizeGalleryAdmin(request("PUT", session.token, revision), adminKey), false);
   assert.equal((await live.fetch(request("POST", session.token))).status, 403);
@@ -72,4 +78,11 @@ test("visitor publishing issues a temporary credential that can only update visi
   assert.equal(published.settings.timelineExhibitBorderColor, settings.timelineExhibitBorderColor);
   assert.equal(published.settings.timelineExhibitBorderWidth, settings.timelineExhibitBorderWidth);
   assert.equal(published.session, undefined);
+
+  const visitorOnly = visitSettingsAPI(connect, {VISIT_SETTINGS_ADMIN_TOKEN: visitAdminKey});
+  assert.equal((await visitorOnly.fetch(request("POST", adminKey))).status, 403);
+  const visitPublish = await put(visitAdminKey, 2);
+  assert.equal(visitPublish.status, 200);
+  const browserCredential = (await visitPublish.json()).session.token;
+  assert.equal((await visitorOnly.fetch(request("PUT", browserCredential, 3))).status, 200);
 });
