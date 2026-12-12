@@ -84,6 +84,71 @@ test("visitor timeline appends shared artwork tiles in order as the row is scrol
   assert.ok(gallery.children.every(({options}) => options.showDate && options.trim !== false));
 });
 
+test("visitor timeline reveals imageless works independently for each period", () => {
+  const works = [
+    {id: "photo", image: "photo.jpg", firstYear: 1910, lastYear: 1910},
+    {id: "exact", firstYear: 1911, lastYear: 1911},
+    {id: "range", firstYear: 1912, lastYear: 1930},
+    {id: "imageless-period", firstYear: 1915, lastYear: 1915},
+    {id: "photo-only-period", image: "other.jpg", firstYear: 1920, lastYear: 1920},
+    {id: "undated", firstYear: null, lastYear: null},
+  ];
+  const {rendered, allWorks, linked} = vm.runInNewContext(eventSettings + definitions + `
+    bounds = {min: 1910, max: 1930};
+    const periods = groupTimeline(works, []);
+    const rendered = periods.map(period => renderSection(period, true).section);
+    const allWorks = renderSection(periods[0], false).section;
+    view.work = works[2];
+    const linked = renderSection(periods[0], true).section;
+    view.work = undefined;
+    ({rendered, allWorks, linked});
+  `, {
+    works, chronologyEvents: [], eraLabel: String, nf: new Intl.NumberFormat("ja-JP"),
+    el: (tag, textContent, className) => ({
+      tag, textContent, className, children: [], attributes: {}, events: {},
+      get childElementCount() { return this.children.length; },
+      append(...children) { this.children.push(...children); },
+      setAttribute(name, value) { this.attributes[name] = value; },
+      addEventListener(name, handler) { this.events[name] = handler; },
+    }),
+    tile: work => ({work, classList: {add(name) { this.highlight = name; }}}),
+  });
+  const gallery = section => section.children[1].children[0];
+  const disclosure = section => gallery(section).children.find(node => node.className === "timeline-imageless");
+  const cards = node => node.work ? [node] : node.children.flatMap(cards);
+  const ids = node => cards(node).map(({work}) => work.id);
+  const [mixed, imageless, photographed, undated] = rendered;
+  const [toggle, panel] = disclosure(mixed).children;
+  assert.deepEqual(ids(mixed), ["photo"]);
+  assert.equal(panel.hidden, true);
+  assert.equal(toggle.attributes["aria-controls"], panel.id);
+  assert.match(toggle.textContent, /（2点）$/);
+  assert.equal(disclosure(photographed), undefined);
+
+  toggle.events.click();
+  assert.equal(panel.hidden, false);
+  assert.equal(toggle.attributes["aria-expanded"], "true");
+  assert.deepEqual(ids(mixed), ["photo", "exact", "range"]);
+  assert.equal(disclosure(imageless).children[1].hidden, true);
+  assert.equal(disclosure(undated).children[1].hidden, true);
+  toggle.events.click();
+  assert.equal(panel.hidden, true);
+  assert.equal(toggle.attributes["aria-expanded"], "false");
+  toggle.events.click();
+  assert.deepEqual(ids(panel), ["exact", "range"]);
+
+  for (const [section, id] of [[imageless, "imageless-period"], [undated, "undated"]]) {
+    const [button, contents] = disclosure(section).children;
+    button.events.click();
+    assert.equal(contents.hidden, false);
+    assert.deepEqual(ids(contents), [id]);
+  }
+  assert.equal(disclosure(allWorks), undefined);
+  assert.deepEqual(ids(allWorks), ["photo", "exact", "range"]);
+  assert.equal(cards(linked).find(({work}) => work.id === "range").classList.highlight, "highlighted");
+  assert.equal(gallery(linked).children.find(node => node.tag === "details").open, true);
+});
+
 test("chronology keeps old event links and assigns every event a valid category, importance and source", () => {
   const verify = vm.runInNewContext(eventSettings + events + `
     JSON.stringify({

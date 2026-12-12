@@ -154,7 +154,8 @@ function wireVisitFilters({defaultImages = true, onChange}) {
 
   return {
     restore, save,
-    apply: works => filterVisitWorks(works, state),
+    get imagesOnly() { return state.images; },
+    apply: (works, {images = state.images} = {}) => filterVisitWorks(works, {...state, images}),
     setTags(works) {
       const counts = new Map();
       for (const work of works) {
