@@ -26,9 +26,13 @@ let visitFormTouched=false;
 let visitCanPublish=false;
 let visitInitialized=false;
 
+function isRegisteredVisitBrowser(session) {
+  return typeof session?.token==="string" && /^visit-browser-v1\.[A-Za-z0-9_-]{43}$/.test(session.token);
+}
+
 function validVisitSession(session) {
-  return typeof session?.token==="string" && session.token.startsWith("visit-v1.") &&
-    Number.isSafeInteger(session.expiresAt) && session.expiresAt>Date.now();
+  return isRegisteredVisitBrowser(session) || (typeof session?.token==="string" && session.token.startsWith("visit-v1.") &&
+    Number.isSafeInteger(session.expiresAt) && session.expiresAt>Date.now());
 }
 
 function readVisitBrowserSession() {
@@ -43,6 +47,16 @@ function currentVisitSession() {
   return validVisitSession(visitPageSession) ? visitPageSession : readVisitBrowserSession();
 }
 
+function storeVisitSession(session) {
+  visitPageSession=session;
+  try {
+    localStorage.setItem(visitBrowserSessionKey,JSON.stringify(session));
+    visitPageSession=null;
+    return true;
+  } catch { /* Keep this tab authorized when browser storage is blocked. */ }
+  return false;
+}
+
 function clearVisitSession() {
   visitPageSession=null;
   try {localStorage.removeItem(visitBrowserSessionKey);} catch { /* Storage can be unavailable. */ }
@@ -50,15 +64,16 @@ function clearVisitSession() {
 
 async function startVisitSession(launchToken) {
   if(!/^visit-launch-v1\.\d{1,12}\.[A-Za-z0-9_-]{43}$/.test(launchToken))throw new Error("起動用の認証情報を確認できませんでした。");
-  const result=await visitSettingsFetch(visitSettingsEndpoint,{
-    method:"POST",headers:{Authorization:"Bearer "+launchToken},cache:"no-store",
-  },6500);
+  const result=await requestVisitAdmin("POST",launchToken);
   if(!validVisitSession(result.session))throw new Error("管理権限を確認できませんでした。");
-  visitPageSession=result.session;
-  try {
-    localStorage.setItem(visitBrowserSessionKey,JSON.stringify(visitPageSession));
-    visitPageSession=null;
-  } catch { /* Keep this tab authorized when browser storage is blocked. */ }
+  storeVisitSession(result.session);
+}
+
+async function registerVisitBrowser(session) {
+  const result=await requestVisitAdmin("POST",session.token,{rememberBrowser:true});
+  if(!isRegisteredVisitBrowser(result.session))throw new Error("ブラウザーの登録を確認できませんでした。");
+  if(storeVisitSession(result.session))setVisitStatus("このブラウザーを登録しました。次回からURLを直接開いて公開できます。");
+  else setVisitStatus("このブラウザーに管理権限を保存できませんでした。このタブでは公開できます。");
 }
 
 function readVisitForm() {
@@ -94,15 +109,16 @@ function visitAdminState() {
   publishVisitForm.hidden=!visitCanPublish||!hasSession;
   const hint=adminVisit("publish-hint");
   if(!visitCanPublish)hint.textContent="公開設定の保存先を利用できません。プレビューとJSONの書き出しは使えます。";
-  else if(!hasSession)hint.textContent="公開するには、PCの「ビジター管理画面」から開いてください。";
+  else if(!hasSession)hint.textContent="このブラウザーは管理用に登録されていません。";
   else hint.textContent="「公開版に反映」を押すと、利用者全員に適用されます。";
   for(const control of publishVisitForm.elements)control.disabled=visitAdminBusy;
 }
 
-function saveVisitSettings(key, body) {
+function requestVisitAdmin(method, token, body) {
+  const headers={Authorization:"Bearer "+token};
+  if(body)headers["Content-Type"]="application/json";
   return visitSettingsFetch(visitSettingsEndpoint,{
-    method:"PUT",headers:{Authorization:"Bearer "+key,"Content-Type":"application/json"},
-    cache:"no-store",body:JSON.stringify(body),
+    method,headers,cache:"no-store",body:body?JSON.stringify(body):undefined,
   },6500);
 }
 
@@ -113,10 +129,17 @@ async function initializeAdminVisit() {
   expectedVisitRevision=live?.revision??0;
   visitCanPublish=live?.adminAvailable===true && live.timelineEventsAvailable===true &&
     live.timelineStepAvailable===true && live.typographyAvailable===true && live.timelineExhibitBorderAvailable===true;
-  if(visitLaunchToken&&visitCanPublish){
+  if(visitLaunchToken&&visitCanPublish&&!currentVisitSession()){
     try {await startVisitSession(visitLaunchToken);}
     catch {
-      if(!currentVisitSession())setVisitStatus("管理権限を確認できませんでした。PCの「ビジター管理画面」から開き直してください。");
+      if(!currentVisitSession())setVisitStatus("管理権限を確認できませんでした。");
+    }
+  }
+  const session=currentVisitSession();
+  if(visitCanPublish&&live.browserRegistrationAvailable===true&&session&&!isRegisteredVisitBrowser(session)){
+    try {await registerVisitBrowser(session);}
+    catch {
+      setVisitStatus("ブラウザーの登録を更新できませんでした。管理画面を開き直すと再試行します。");
     }
   }
   visitInitialized=true;
@@ -163,10 +186,19 @@ window.addEventListener("storage",event=>{
   if(event.key===visitBrowserSessionKey||event.key===null)visitAdminState();
 });
 
-adminVisit("lock-settings").addEventListener("click",()=>{
-  clearVisitSession();
-  visitAdminState();
-  setVisitStatus("管理操作を終了しました。");
+adminVisit("lock-settings").addEventListener("click",async()=>{
+  if(visitAdminBusy)return;
+  const session=currentVisitSession();
+  visitAdminBusy=true;visitAdminState();
+  try {
+    if(isRegisteredVisitBrowser(session))await requestVisitAdmin("DELETE",session.token);
+    clearVisitSession();
+    setVisitStatus("管理操作を終了しました。");
+  } catch {
+    setVisitStatus("このブラウザーの登録を解除できませんでした。もう一度お試しください。");
+  } finally {
+    visitAdminBusy=false;visitAdminState();
+  }
 });
 
 publishVisitForm.addEventListener("submit",async event=>{
@@ -175,7 +207,7 @@ publishVisitForm.addEventListener("submit",async event=>{
   const session=currentVisitSession();
   if(!session){
     visitAdminState();
-    setVisitStatus("管理権限の期限が切れました。PCの「ビジター管理画面」から開き直してください。");
+    setVisitStatus("このブラウザーを管理用に登録してください。");
     return;
   }
   const settings=readVisitForm();
@@ -183,7 +215,7 @@ publishVisitForm.addEventListener("submit",async event=>{
   visitAdminBusy=true;visitAdminState();
   setVisitStatus("公開設定を保存しています…");
   try {
-    const result=await saveVisitSettings(session.token,{version:1,settings,revision:expectedVisitRevision});
+    const result=await requestVisitAdmin("PUT",session.token,{version:1,settings,revision:expectedVisitRevision});
     if(result.version!==1||!Number.isInteger(result.revision)||result.settings?.timelineStep!==settings.timelineStep||
        result.settings?.timelineExhibitBorderColor!==settings.timelineExhibitBorderColor||
        result.settings?.timelineExhibitBorderWidth!==settings.timelineExhibitBorderWidth||
@@ -195,7 +227,7 @@ publishVisitForm.addEventListener("submit",async event=>{
   } catch(error){
     if(error.status===403){
       clearVisitSession();
-      setVisitStatus("管理権限を確認できませんでした。PCの「ビジター管理画面」から開き直してください。");
+      setVisitStatus("管理権限を確認できませんでした。このブラウザーを登録し直してください。");
     } else setVisitStatus(error.message||"公開設定を保存できませんでした。");
   } finally {
     visitAdminBusy=false;
