@@ -7,8 +7,8 @@
   <meta name="referrer" content="no-referrer">
   <title>ギャラリー・年表の表示設定｜画の時代、絵の呼吸</title>
   <script src="./chronology-settings.js?v=1" defer></script>
-  <script src="./visit-config.js?v=visit-filters-1" defer></script>
-  <script src="./visit-admin.js?v=visit-filters-1" defer></script>
+  <script src="./visit-config.js?v=typography-1" defer></script>
+  <script src="./visit-admin.js?v=typography-1" defer></script>
   <style>
     :root{color-scheme:dark;--ground:#171714;--panel:#22221e;--ink:#f2eee4;--sub:#c2bbae;--line:#444039;--accent:#e7bc84}
     *,*::before,*::after{box-sizing:border-box}
@@ -80,6 +80,13 @@
         <label class="toggle"><input type="checkbox" name="trim" checked>画像の外側にある白い余白を軽く詰める</label>
         <label class="toggle"><input type="checkbox" name="hover" checked>ポインターやキーボードで選ぶと拡大する</label>
         <label class="control"><span class="control-top">選んだ作品の拡大率 <output for="zoom"></output></span><input type="range" name="zoom" id="zoom" min="100" max="135" value="112"></label>
+      </fieldset>
+      <fieldset>
+        <legend>文字の大きさ</legend>
+        <label class="control"><span class="control-top">固定ヘッダー <output for="headerTextScale"></output></span><input type="range" name="headerTextScale" id="headerTextScale" min="75" max="150" step="1" value="115"></label>
+        <label class="control"><span class="control-top">年表の資料タイトル <output for="timelineTitleScale"></output></span><input type="range" name="timelineTitleScale" id="timelineTitleScale" min="75" max="150" step="1" value="120"></label>
+        <label class="control"><span class="control-top">年表の資料情報 <output for="timelineInfoScale"></output></span><input type="range" name="timelineInfoScale" id="timelineInfoScale" min="75" max="150" step="1" value="120"></label>
+        <label class="control"><span class="control-top">年表の年代見出し・目盛 <output for="timelineYearScale"></output></span><input type="range" name="timelineYearScale" id="timelineYearScale" min="75" max="150" step="1" value="90"></label>
       </fieldset>
       <fieldset id="visit-timeline-settings">
         <legend>年表の表示</legend>

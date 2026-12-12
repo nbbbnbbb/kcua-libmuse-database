@@ -200,11 +200,13 @@ test("visitor settings support legacy saved records and agree with the API valid
   const normalizeBrowser = vm.runInNewContext(eventSettings + web("visit-config.js") + "\nnormalizeVisitSettings");
   const plain = (value) => JSON.parse(JSON.stringify(value));
   const bundled = JSON.parse(web("visit-config.json")).settings;
-  const {timelineEvents, timelineStep, ...legacy} = bundled;
+  const {timelineEvents, timelineStep, headerTextScale, timelineTitleScale, timelineInfoScale, timelineYearScale, ...legacy} = bundled;
   assert.deepEqual(plain(normalizeServer(legacy)), legacy);
   assert.deepEqual(plain(normalizeBrowser(legacy)), bundled);
   for (const settings of [bundled, {
-    ...bundled, timelineStep: 10, timelineEvents: {...timelineEvents, enabled: false, categories: ["art", "kyotoArt"], previewCount: 1},
+    ...bundled, timelineStep: 10,
+    headerTextScale: 75, timelineTitleScale: 150, timelineInfoScale: 113, timelineYearScale: 97,
+    timelineEvents: {...timelineEvents, enabled: false, categories: ["art", "kyotoArt"], previewCount: 1},
   }, {
     ...bundled, timelineEvents: {...timelineEvents, categories: [], minimumImportance: 3, previewCount: 4},
   }]) {
@@ -217,5 +219,12 @@ test("visitor settings support legacy saved records and agree with the API valid
   for (const invalid of [2, "5", null]) {
     assert.equal(normalizeBrowser({...bundled, timelineStep: invalid}), null);
     assert.equal(normalizeServer({...bundled, timelineStep: invalid}), null);
+  }
+  const typographyFields = ["headerTextScale", "timelineTitleScale", "timelineInfoScale", "timelineYearScale"];
+  for (const field of typographyFields) {
+    for (const invalid of [74, 151, 100.5, "115", null]) {
+      assert.equal(normalizeBrowser({...bundled, [field]: invalid}), null);
+      assert.equal(normalizeServer({...bundled, [field]: invalid}), null);
+    }
   }
 });
