@@ -19,7 +19,8 @@ let visitCanPublish=false;
 function readVisitForm() {
   const gallery = Object.fromEntries(settingNames.map(key=>{
     const input=field(key);
-    return [key,input.type==="checkbox"?input.checked:input.type==="range"?input.valueAsNumber:input.value];
+    const value=input.type==="checkbox"?input.checked:input.type==="range"?input.valueAsNumber:input.value;
+    return [key,key==="timelineStep"?Number(value):value];
   }));
   return normalizeVisitSettings({...gallery, timelineEvents: readChronologyFields(timelineFields)});
 }
@@ -61,7 +62,7 @@ async function initializeAdminVisit() {
   const [bundled,live]=await Promise.all([bundledVisitSettings(),liveVisitSettings()]);
   if(!visitFormTouched)fillVisitForm(normalizeVisitSettings(live?.settings)||bundled);
   expectedVisitRevision=live?.revision??0;
-  visitCanPublish=live?.adminAvailable===true && live.timelineEventsAvailable===true;
+  visitCanPublish=live?.adminAvailable===true && live.timelineEventsAvailable===true && live.timelineStepAvailable===true;
   adminVisit("publish-hint").textContent=visitCanPublish?
     "管理キーで確認してから保存すると、利用者全員に適用されます。" :
     "公開設定の保存先を利用できません。プレビューとJSONの書き出しは使えます。";
@@ -141,7 +142,8 @@ adminVisit("publish-settings").addEventListener("click",async()=>{
   visitAdminBusy=true;visitAdminState();
   try {
     const result=await verifyOrSaveVisit("PUT",visitAdminKey,{version:1,settings,revision:expectedVisitRevision});
-    if(result.version!==1||!Number.isInteger(result.revision)||!normalizeVisitSettings(result.settings))
+    if(result.version!==1||!Number.isInteger(result.revision)||result.settings?.timelineStep!==settings.timelineStep||
+       !normalizeVisitSettings(result.settings))
       throw new Error("公開設定の保存結果を確認できませんでした。");
     expectedVisitRevision=result.revision;
     setVisitStatus("ギャラリーと年表の公開設定を保存しました。");

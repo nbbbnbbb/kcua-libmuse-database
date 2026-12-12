@@ -8,7 +8,7 @@ const eventSettings = web("chronology-settings.js");
 const events = web("chronology.js");
 
 const source = web("visit-timeline.js");
-const definitions = source.slice(0, source.indexOf('$("#previous").addEventListener'));
+const definitions = source.slice(0, source.indexOf("const filters = wireVisitFilters"));
 
 test("visitor timeline lays out every occupied period in chronological order and lists broad dates once", () => {
   const result = vm.runInNewContext(eventSettings + definitions + `
@@ -46,7 +46,10 @@ test("visitor timeline appends shared artwork tiles in order as the row is scrol
     setAttribute() {},
     append(card) { this.children.push(card); },
     addEventListener(type, callback) { this.events[type] = callback; },
+    scrollBy({left}) { this.scrollLeft += left; this.events.scroll(); },
   };
+  const button = () => ({setAttribute() {}, addEventListener(type, callback) { this[type] = callback; }});
+  const carousel = {append(...children) { this.children = children; }};
   const result = vm.runInNewContext(eventSettings + definitions + `
     view.work = works[8];
     makeGallery(works, "1910年の作品");
@@ -54,21 +57,28 @@ test("visitor timeline appends shared artwork tiles in order as the row is scrol
     works,
     document: {querySelectorAll: () => []},
     chronologyEvents: [],
-    el: () => gallery,
+    el: (tag, text, className) => className === "timeline-carousel" ? carousel :
+      className === "timeline-gallery" ? gallery : button(),
+    matchMedia: () => ({matches: true}),
     nf: new Intl.NumberFormat("ja-JP"),
     tile: (work, options) => ({
       work, options, classList: {add: (name) => { if (name === "highlighted") gallery.highlighted = work; }},
     }),
   });
-  assert.equal(result, gallery);
+  assert.equal(result, carousel);
+  const [previous, rail, next] = carousel.children;
+  assert.equal(rail, gallery);
   assert.equal(gallery.highlighted, works[8]);
   assert.equal(gallery.children[0].work, works[8]);
   assert.equal(gallery.childElementCount, 5);
   gallery.events.scroll();
   assert.equal(gallery.childElementCount, 5);
-  gallery.scrollLeft = 60;
-  gallery.events.scroll();
+  next.click();
+  assert.equal(gallery.scrollLeft, gallery.clientWidth);
   assert.equal(gallery.childElementCount, 21);
+  previous.click();
+  assert.equal(gallery.scrollLeft, 0);
+  assert.equal(previous.disabled, true);
   gallery.events.focusin({target: gallery.lastElementChild});
   assert.deepEqual(gallery.children.map(({work}) => work.id), [8, ...works.map(({id}) => id).filter((id) => id !== 8)]);
   assert.ok(gallery.children.every(({options}) => options.showDate && options.trim !== false));
@@ -125,11 +135,11 @@ test("visitor settings support legacy saved records and agree with the API valid
   const normalizeBrowser = vm.runInNewContext(eventSettings + web("visit-config.js") + "\nnormalizeVisitSettings");
   const plain = (value) => JSON.parse(JSON.stringify(value));
   const bundled = JSON.parse(web("visit-config.json")).settings;
-  const {timelineEvents, ...legacy} = bundled;
+  const {timelineEvents, timelineStep, ...legacy} = bundled;
   assert.deepEqual(plain(normalizeServer(legacy)), legacy);
   assert.deepEqual(plain(normalizeBrowser(legacy)), bundled);
   for (const settings of [bundled, {
-    ...bundled, timelineEvents: {...timelineEvents, enabled: false, categories: ["art", "kyotoArt"], previewCount: 1},
+    ...bundled, timelineStep: 10, timelineEvents: {...timelineEvents, enabled: false, categories: ["art", "kyotoArt"], previewCount: 1},
   }, {
     ...bundled, timelineEvents: {...timelineEvents, categories: [], minimumImportance: 3, previewCount: 4},
   }]) {
@@ -138,5 +148,9 @@ test("visitor settings support legacy saved records and agree with the API valid
   for (const invalid of [null, {...timelineEvents, categories: ["unknown"]}, {...timelineEvents, minimumImportance: "3"}]) {
     assert.equal(normalizeBrowser({...bundled, timelineEvents: invalid}), null);
     assert.equal(normalizeServer({...bundled, timelineEvents: invalid}), null);
+  }
+  for (const invalid of [2, "5", null]) {
+    assert.equal(normalizeBrowser({...bundled, timelineStep: invalid}), null);
+    assert.equal(normalizeServer({...bundled, timelineStep: invalid}), null);
   }
 });

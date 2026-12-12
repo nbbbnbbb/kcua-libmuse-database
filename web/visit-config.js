@@ -2,21 +2,23 @@
 
 const visitDefaultSettings = Object.freeze({
   motion:true, speed:18, variation:35, direction:"mixed", hover:true, zoom:112, gap:5, density:100, trim:true,
+  timelineStep:5,
   timelineEvents:defaultChronologySettings,
 });
+const visitTimelineSteps = [1, 5, 10, 50];
 const visitSettingsPreviewKey = "kcua-visit-preview-v1";
 const visitSettingsEndpoint = "https://kcua-libmuse-catalog.vercel.app/api/visit-settings";
 
 function normalizeVisitSettings(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-  const {motion,speed,variation,direction="mixed",hover,zoom,gap,density,trim}=value;
+  const {motion,speed,variation,direction="mixed",hover,zoom,gap,density,trim,timelineStep=visitDefaultSettings.timelineStep}=value;
   const ints=[[speed,4,36],[variation,0,70],[zoom,100,135],[gap,2,16],[density,60,150]];
   if ([motion,hover,trim].some(x=>typeof x!=="boolean") ||
       !ints.every(([x,min,max])=>Number.isInteger(x)&&x>=min&&x<=max) ||
-      !["mixed","alternating","left","right"].includes(direction)) return null;
+      !["mixed","alternating","left","right"].includes(direction) || !visitTimelineSteps.includes(timelineStep)) return null;
   const timelineEvents=value.timelineEvents===undefined ? defaultChronologySettings : normalizeChronologySettings(value.timelineEvents);
   if (!timelineEvents) return null;
-  return {motion,speed,variation,direction,hover,zoom,gap,density,trim,timelineEvents};
+  return {motion,speed,variation,direction,hover,zoom,gap,density,trim,timelineStep,timelineEvents};
 }
 
 async function visitSettingsFetch(url, init = {}, ms = 3500) {
@@ -36,7 +38,7 @@ async function visitSettingsFetch(url, init = {}, ms = 3500) {
 
 async function bundledVisitSettings() {
   try {
-    const data=await visitSettingsFetch("./visit-config.json?v=1", {}, 2200);
+    const data=await visitSettingsFetch("./visit-config.json?v=2", {}, 2200);
     if (data.version===1) return normalizeVisitSettings(data.settings) || {...visitDefaultSettings};
   } catch { /* Offline/default path still works. */ }
   return {...visitDefaultSettings};

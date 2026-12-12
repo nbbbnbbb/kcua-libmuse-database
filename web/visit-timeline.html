@@ -8,14 +8,15 @@
   <title>年表で見る｜画の時代、絵の呼吸</title>
   <link rel="icon" type="image/png" sizes="32x32" href="./favicon.png">
   <link rel="stylesheet" href="./artwork-crop.css?v=1">
-  <link rel="stylesheet" href="./visit.css?v=wide-layout-1">
-  <link rel="stylesheet" href="./visit-timeline.css?v=wide-layout-1">
+  <link rel="stylesheet" href="./visit.css?v=visit-filters-1">
+  <link rel="stylesheet" href="./visit-timeline.css?v=visit-filters-1">
   <script src="./chronology-settings.js?v=1" defer></script>
   <script src="./chronology.js?v=timeline-events-1" defer></script>
-  <script src="./visit-config.js?v=timeline-events-1" defer></script>
+  <script src="./visit-config.js?v=visit-filters-1" defer></script>
   <script src="./artwork-crop.js?v=1" defer></script>
-  <script src="./visit-shared.js?v=wide-layout-1" defer></script>
-  <script src="./visit-timeline.js?v=wide-layout-1" defer></script>
+  <script src="./visit-shared.js?v=visit-filters-1" defer></script>
+  <script src="./visit-filters.js?v=1" defer></script>
+  <script src="./visit-timeline.js?v=visit-filters-1" defer></script>
   <script src="./visit-idle-reload.js?v=1" defer></script>
 </head>
 <body class="visitor-timeline">
@@ -23,11 +24,12 @@
     <div class="mast shell">
       <div class="identity"><span class="mark" aria-hidden="true"></span><p class="eyebrow">景聴園 <span>画の時代、絵の呼吸</span></p></div>
       <nav class="visit-views" aria-label="作品の見方">
-        <a href="./visit.html">絵を見る</a>
         <a href="./visit-timeline.html" aria-current="page">年表で見る</a>
+        <a href="./visit.html">絵を見る</a>
         <a href="./visit-exhibition.html">第1期の出品作品</a>
       </nav>
     </div>
+    <div id="visit-filters" class="shell"></div>
   </header>
   <main class="shell">
     <section class="heading" aria-labelledby="page-title">
@@ -39,26 +41,21 @@
     <div id="visit-timeline" hidden>
       <section class="timeline-navigation" aria-label="年代と表示条件">
         <div class="timeline-controls">
-          <label class="timeline-step">表示間隔<select id="step"><option value="1">1年</option><option value="5" selected>5年</option><option value="10">10年</option><option value="50">50年</option></select></label>
           <form id="year-jump" class="year-jump">
             <label for="jump-year">西暦</label>
             <input id="jump-year" type="number" required inputmode="numeric" step="1">
             <button type="submit">移動</button>
           </form>
-          <label class="image-filter"><input id="images" type="checkbox" checked>画像のある作品のみ</label>
           <button id="undated" type="button" aria-pressed="false">制作年不詳へ</button>
         </div>
-        <details class="timeline-track-options" id="event-filters" hidden>
-          <summary>出来事を絞り込む</summary>
-          <div id="event-filter-fields"></div>
-        </details>
       </section>
       <nav id="timeline-axis" class="timeline-axis" aria-label="年代の目盛">
         <button id="previous" type="button" aria-label="前の年代へ"><span aria-hidden="true">←</span></button>
         <div class="timeline-years" id="years" role="group" aria-label="年表の目盛"></div>
         <button id="next" type="button" aria-label="次の年代へ"><span aria-hidden="true">→</span></button>
       </nav>
-      <p class="timeline-note">縦にスクロールすると年代が進み、作品の列を横にスクロールすると同じ年代の作品を続けて見られます。</p>
+      <p id="timeline-count" class="result-status" role="status"></p>
+      <p class="timeline-note">縦にスクロールすると年代が進み、左右の矢印で同じ年代の作品列を1画面分ずつ移動できます。</p>
       <p class="timeline-note">制作年代に幅のある作品は、記録された年代の始まりに掲載しています。</p>
       <div id="periods"></div>
     </div>
