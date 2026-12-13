@@ -7,7 +7,7 @@ const eventById = new Map(chronologyEvents.map((event) => [event.id, event]));
 const worksById = new Map();
 const carouselUpdates = new WeakMap();
 let galleryObserver;
-let sortedWorks, bounds, active, loading = false, scrollFrame = 0;
+let sortedWorks, bounds, active, jumpScrollTop, loading = false, scrollFrame = 0;
 let sections = [];
 let publishedEventSettings = defaultChronologySettings;
 let publishedStep = initialStep;
@@ -208,8 +208,9 @@ function makeImagelessWorks(works, sectionId, label) {
 function renderSection(period, imagesOnly) {
   const {from, exact, ranges, events} = period;
   const dated = from !== null;
+  const empty = !exact.length && !ranges.length;
   const label = dated ? periodLabel(from, endOfPeriod(from)) : "制作年不詳";
-  const section = el("section", "", "timeline-period");
+  const section = el("section", "", empty ? "timeline-period is-empty" : "timeline-period");
   const header = el("div", "", "period-heading");
   const title = el("h2", label);
   section.id = dated ? `period-${from}` : "period-undated";
@@ -220,6 +221,13 @@ function renderSection(period, imagesOnly) {
   if (dated) {
     const start = eraLabel(from), end = eraLabel(endOfPeriod(from));
     header.append(el("p", start === end ? start : `${start} — ${end}`, "period-era"));
+  }
+  section.append(header);
+  const item = {from, label, section, title};
+  if (empty) {
+    header.append(el("p", "表示条件に合う作品はありません。", "period-empty"));
+    if (events.length) section.append(makeEvents(events, from));
+    return item;
   }
   const content = el("div", "", events.length ? "period-content with-history" : "period-content");
   const gallery = el("div", "", "period-works");
@@ -238,13 +246,10 @@ function renderSection(period, imagesOnly) {
   }
   const imageless = [...exact, ...ranges].filter(work => !visible(work));
   if (imageless.length) gallery.append(makeImagelessWorks(imageless, section.id, label));
-  if (!gallery.childElementCount) {
-    gallery.append(el("p", "表示条件に合う作品はありません。", "period-empty"));
-  }
   content.append(gallery);
   if (events.length) content.append(makeEvents(events, from));
-  section.append(header, content);
-  return {from, label, section, title};
+  section.append(content);
+  return item;
 }
 
 function setActive(item) {
@@ -264,11 +269,14 @@ function setActive(item) {
 
 function syncActive() {
   scrollFrame = 0;
-  const cutoff = $("#timeline-axis").getBoundingClientRect().bottom + 48;
+  // Keep the jump target selected even when it cannot reach the top of the viewport.
+  if (active && window.scrollY === jumpScrollTop) return;
+  jumpScrollTop = undefined;
+  const cutoff = $("#timeline-axis").getBoundingClientRect().bottom + 12;
   let low = 0, high = sections.length;
   while (low < high) {
     const middle = Math.floor((low + high) / 2);
-    if (sections[middle].section.getBoundingClientRect().top <= cutoff) low = middle + 1;
+    if (sections[middle].title.getBoundingClientRect().top <= cutoff) low = middle + 1;
     else high = middle;
   }
   setActive(sections[Math.max(0, low - 1)]);
@@ -279,6 +287,7 @@ function jumpTo(item, target = item?.title, focus = true) {
   setActive(item);
   if (focus) target.focus({preventScroll: true});
   target.scrollIntoView({block: "start"});
+  jumpScrollTop = window.scrollY;
 }
 
 function jumpToYear(year, event) {

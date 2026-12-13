@@ -32,6 +32,13 @@
 @media(min-width:761px){.period-content.with-history{grid-template-columns:minmax(0,1fr) minmax(13rem,22%)}}
 .period-history{padding-inline-start:clamp(.65rem,1.8vw,1.35rem);border-inline-start:1px solid var(--line)}
 .period-history h3{margin:0 0 .5rem;font:500 clamp(1rem,2vw,1.25rem)/1.35 var(--serif)}
+.timeline-period.is-empty{display:grid;align-items:start;gap:.45rem 1.3rem;padding:.65rem 0}
+.timeline-period.is-empty .period-heading{gap:.2rem .7rem}
+.timeline-period.is-empty h2{font-size:calc(clamp(1.15rem,2.1vw,1.65rem) * var(--visit-timeline-year-scale));line-height:1.25}
+@media(min-width:960px){
+  .timeline-period.is-empty{grid-template-columns:minmax(0,42%) minmax(0,1fr)}
+  .timeline-period.is-empty .period-heading:only-child{grid-column:1/-1}
+}
 .timeline-carousel{display:grid;grid-template-columns:auto minmax(0,1fr) auto;min-width:0;align-items:center}
 .timeline-slide{grid-row:1;width:44px;padding:0;background:var(--ground);color:var(--accent)}
 .timeline-slide:disabled{opacity:.5;cursor:default}

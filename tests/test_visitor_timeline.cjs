@@ -88,7 +88,7 @@ test("visitor timeline appends shared artwork tiles in order as the row is scrol
   assert.ok(gallery.children.every(({options}) => options.showDate && options.trim !== false));
 });
 
-test("visitor timeline reveals imageless works independently for each period", () => {
+test("visitor timeline reveals imageless works and compacts periods without any works", () => {
   const works = [
     {id: "photo", image: "photo.jpg", firstYear: 1910, lastYear: 1910},
     {id: "exact", firstYear: 1911, lastYear: 1911},
@@ -98,9 +98,10 @@ test("visitor timeline reveals imageless works independently for each period", (
     {id: "photo-only-period", image: "other.jpg", firstYear: 1920, lastYear: 1920},
     {id: "undated", firstYear: null, lastYear: null},
   ];
-  const {rendered, allWorks, linked} = vm.runInNewContext(eventSettings + definitions + `
+  const {rendered, allWorks, linked} = vm.runInNewContext(eventSettings + events + definitions + `
     bounds = {min: 1910, max: 1930};
-    const periods = groupTimeline(works, []);
+    const event = chronologyEvents.find(event => event.id === 58);
+    const periods = groupTimeline(works, [event], 1930);
     const rendered = periods.map(period => renderSection(period, true).section);
     const allWorks = renderSection(periods[0], false).section;
     view.work = works[2];
@@ -108,7 +109,7 @@ test("visitor timeline reveals imageless works independently for each period", (
     view.work = undefined;
     ({rendered, allWorks, linked});
   `, {
-    works, chronologyEvents: [], eraLabel: String, nf: new Intl.NumberFormat("ja-JP"),
+    works, nf: new Intl.NumberFormat("ja-JP"),
     el: (tag, textContent, className) => ({
       tag, textContent, className, children: [], attributes: {}, events: {},
       get childElementCount() { return this.children.length; },
@@ -122,7 +123,14 @@ test("visitor timeline reveals imageless works independently for each period", (
   const disclosure = section => gallery(section).children.find(node => node.className === "timeline-imageless");
   const cards = node => node.work ? [node] : node.children.flatMap(cards);
   const ids = node => cards(node).map(({work}) => work.id);
-  const [mixed, imageless, photographed, undated] = rendered;
+  const [mixed, imageless, photographed, eventOnly, empty, undated] = rendered;
+  for (const section of [eventOnly, empty]) {
+    assert.equal(section.className, "timeline-period is-empty");
+    assert.equal(section.children[0].children.at(-1).className, "period-empty");
+  }
+  assert.equal(eventOnly.children[1].className, "period-history");
+  assert.equal(empty.children.length, 1);
+  assert.equal(imageless.className, "timeline-period");
   const [toggle, panel] = disclosure(mixed).children;
   assert.deepEqual(ids(mixed), ["exhibited-range", "photo"]);
   assert.equal(panel.hidden, true);

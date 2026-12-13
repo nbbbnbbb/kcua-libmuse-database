@@ -201,6 +201,7 @@ function wireVisitFilters({defaultImages = true, onChange}) {
     apply(works, {images = state.images} = {}) {
       const filtered = filterVisitWorks(works, {...state, images});
       updateTagCounts(filtered);
+      measureHeader();
       return filtered;
     },
     setTags(works) {
