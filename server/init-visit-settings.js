@@ -8,7 +8,9 @@ await sql`CREATE TABLE IF NOT EXISTS visit_public_settings (
   revision integer NOT NULL CHECK (revision > 0)
 )`;
 console.log("visit_public_settings is ready.");
-await sql`CREATE TABLE IF NOT EXISTS visit_browser_credentials (
-  token_hash text PRIMARY KEY
+await sql`CREATE TABLE IF NOT EXISTS visit_admin_login_limit (
+  id integer PRIMARY KEY CHECK (id = 1),
+  window_id integer NOT NULL,
+  attempts integer NOT NULL
 )`;
-console.log("visit_browser_credentials is ready.");
+console.log("visit_admin_login_limit is ready.");

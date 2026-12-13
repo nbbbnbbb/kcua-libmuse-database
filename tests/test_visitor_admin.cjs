@@ -1,123 +1,105 @@
 const assert = require("node:assert/strict");
-const crypto = require("node:crypto");
+const {createHmac, timingSafeEqual} = require("node:crypto");
 const {readFileSync} = require("node:fs");
 const path = require("node:path");
 const {test} = require("node:test");
 const vm = require("node:vm");
 
-const root = path.join(__dirname, "..");
-const origin = "https://nbbbnbbb.github.io";
-const adminKey = "a".repeat(48);
-const visitAdminKey = "c".repeat(48);
-const settings = {
-  ...JSON.parse(readFileSync(path.join(root, "web", "visit-config.json"), "utf8")).settings,
-  timelineExhibitBorderColor: "#2288cc",
-  timelineExhibitBorderWidth: 7,
-};
+const root = path.join(__dirname,"..");
+const origin = "https://example.test";
+const admin = origin+"/visit-admin";
+const password = "test-password";
+const secret = "s".repeat(48);
+const settings = JSON.parse(readFileSync(path.join(root,"web","visit-config.json"),"utf8")).settings;
 
-function loadAPI(name, globals) {
-  const code = readFileSync(path.join(root, "server", "api", name + ".js"), "utf8")
-    .replace(/^import .*;\r?\n/gm, "").replace(/^export function /gm, "function ")
-    .replace(/^export default .*$/gm, "");
-  return vm.runInNewContext(code + `\n${name === "visit-settings" ? "visitSettingsAPI" : "authorizeGalleryAdmin"};`,
-    {...crypto, Buffer, Response, URL, ...globals});
+function loadAPI(name, exported, globals) {
+  const source=readFileSync(path.join(root,"server","api",name+".js"),"utf8")
+    .replace(/^import .*;\r?\n/gm,"").replace(/^export (?=(?:async )?function )/gm,"")
+    .replace(/^export default .*$/gm,"").replace("import.meta.url",JSON.stringify("file:///unused.js"));
+  return vm.runInNewContext(source+"\n"+exported+";",{createHmac,timingSafeEqual,Buffer,Response,URL,URLSearchParams,...globals});
 }
 
-test("visitor publishing issues a temporary credential that can only update visitor settings", async () => {
-  let now = Date.UTC(2026, 11, 12);
-  let row;
-  const registeredBrowsers = new Set();
-  const connect = () => async (parts, ...params) => {
-    const statement = parts.join("?");
-    if (statement.includes("visit_browser_credentials")) {
-      if (statement.includes("INSERT")) registeredBrowsers.add(params[0]);
-      if (statement.includes("DELETE")) registeredBrowsers.delete(params[0]);
-      return registeredBrowsers.has(params[0]) ? [{}] : [];
+function fixture(configuredPassword=password) {
+  let now=Date.UTC(2026,11,13);
+  let saved;
+  let limit;
+  const connect=()=>async (parts,...params)=>{
+    const statement=parts.join("?");
+    if(statement.includes("visit_admin_login_limit")){
+      const [windowId,maxAttempts]=params;
+      if(!limit||windowId>limit.windowId)limit={windowId,attempts:0};
+      if(limit.attempts>=maxAttempts)return [];
+      limit.attempts++;
+      return [{id:1}];
     }
-    if (statement.includes("SELECT")) return row ? [row] : [];
-    if ((row && params[1] !== row.revision) || (!row && params.length !== 1)) return [];
-    row = {settings: JSON.parse(params[0]), revision: (row?.revision ?? 0) + 1};
-    return [row];
+    if(statement.includes("SELECT"))return saved ? [saved] : [];
+    if(saved&&params[1]!==saved.revision)return [];
+    saved={settings:JSON.parse(params[0]),revision:(saved?.revision??0)+1};
+    return [saved];
   };
-  const authorizeGalleryAdmin = loadAPI("gallery-defaults");
-  const visitSettingsAPI = loadAPI("visit-settings", {neon: connect, Date: {now: () => now}, authorizeGalleryAdmin});
-  let live = visitSettingsAPI(connect, {GALLERY_DEFAULTS_ADMIN_TOKEN: adminKey});
-  const request = (method, key, revision, requestOrigin = origin, body) => new Request("https://example.test/api/visit-settings", {
-    method,
-    headers: {Origin: requestOrigin, Authorization: `Bearer ${key}`, "Content-Type": "application/json"},
-    body: method === "PUT" ? JSON.stringify({version: 1, settings, revision, requestSession: true}) : body,
-  });
-  const put = (key, revision, requestOrigin) => live.fetch(request("PUT", key, revision, requestOrigin));
+  const env={VISIT_ADMIN_PASSWORD:configuredPassword,VISIT_SETTINGS_ADMIN_TOKEN:secret};
+  const {visitSettingsAPI,saveVisitSettings}=loadAPI("visit-settings","({visitSettingsAPI,saveVisitSettings})",{neon:connect});
+  const visitAdminAPI=loadAPI("visit-admin","visitAdminAPI",{neon:connect,Date:{now:()=>now},saveVisitSettings});
+  const read=name=>readFileSync(path.join(root,"server","visit-admin",name),"utf8");
+  return {api:visitAdminAPI(connect,env,read),publicAPI:visitSettingsAPI(connect,env),
+    withPassword:next=>visitAdminAPI(connect,{...env,VISIT_ADMIN_PASSWORD:next},read),
+    advance:ms=>{now+=ms;}};
+}
 
-  assert.equal((await put("", 0)).status, 403);
-  assert.equal((await live.fetch(request("POST", adminKey))).status, 200);
-  const first = await put(adminKey, 0);
-  assert.equal(first.status, 200);
-  const {session, revision} = await first.json();
-  assert.equal(revision, 1);
-  assert.equal(session.expiresAt, now + 30 * 24 * 60 * 60 * 1000);
-  assert.ok(!session.token.includes(adminKey));
+function login(api, value, requestOrigin=origin) {
+  return api.fetch(new Request(admin,{method:"POST",headers:{Origin:requestOrigin},body:new URLSearchParams({password:value})}));
+}
 
-  live = visitSettingsAPI(connect, {GALLERY_DEFAULTS_ADMIN_TOKEN: adminKey, VISIT_SETTINGS_ADMIN_TOKEN: visitAdminKey});
-  assert.equal((await live.fetch(request("POST", adminKey))).status, 200);
-  assert.equal((await live.fetch(request("POST", visitAdminKey))).status, 200);
-  assert.equal(authorizeGalleryAdmin(request("PUT", visitAdminKey, revision), adminKey), false);
+function publish(url, cookie, revision, requestOrigin=origin, extraHeaders={}) {
+  return new Request(url,{method:"PUT",headers:{Origin:requestOrigin,Cookie:cookie,"Content-Type":"application/json",...extraHeaders},
+    body:JSON.stringify({version:1,settings,revision})});
+}
 
-  assert.equal(authorizeGalleryAdmin(request("PUT", session.token, revision), adminKey), false);
-  assert.equal((await live.fetch(request("POST", session.token))).status, 403);
-  assert.equal((await put(session.token, revision, "https://example.test")).status, 403);
-  const tampered = session.token.replace(/.$/, char => char === "A" ? "B" : "A");
-  assert.equal((await put(tampered, revision)).status, 403);
-  const rotated = visitSettingsAPI(connect, {GALLERY_DEFAULTS_ADMIN_TOKEN: "b".repeat(48)});
-  assert.equal((await rotated.fetch(request("PUT", session.token, revision))).status, 403);
+test("visitor administration serves the dashboard and accepts publishing only with a current password session",async()=>{
+  const {api, publicAPI, withPassword, advance}=fixture();
+  const dashboard=await api.fetch(new Request(admin));
+  assert.equal(dashboard.status,401);
+  assert.match(await dashboard.text(),/type="password"/);
+  assert.equal((await api.fetch(new Request(admin+"?view=script"))).status,401);
+  assert.equal((await api.fetch(publish(admin+"?view=settings","",0))).status,401);
+  assert.equal((await publicAPI.fetch(publish(origin+"/api/visit-settings","",0,origin,{Authorization:`Bearer ${secret}`}))).status,405);
+  assert.equal((await login(api,password,"https://elsewhere.test")).status,403);
+  assert.equal((await login(api,"wrong")).headers.has("set-cookie"),false);
 
-  const second = await put(session.token, revision);
-  assert.equal(second.status, 200);
-  assert.equal((await second.json()).session, undefined);
-  assert.equal((await put(session.token, revision)).status, 409);
-  now = session.expiresAt;
-  assert.equal((await put(session.token, 2)).status, 403);
-  const published = await (await live.fetch(request("GET", ""))).json();
-  assert.equal(published.revision, 2);
-  assert.equal(published.browserSessionAvailable, true);
-  assert.equal(published.browserRegistrationAvailable, true);
-  assert.equal(published.timelineExhibitBorderAvailable, true);
-  assert.equal(published.settings.timelineExhibitBorderColor, settings.timelineExhibitBorderColor);
-  assert.equal(published.settings.timelineExhibitBorderWidth, settings.timelineExhibitBorderWidth);
-  assert.equal(published.session, undefined);
+  const authenticated=await login(api,password);
+  assert.equal(authenticated.status,303);
+  assert.equal(authenticated.headers.get("location"),"/visit-admin");
+  const cookieHeader=authenticated.headers.get("set-cookie");
+  assert.match(cookieHeader,/__Host-kcua-visit-admin=/);
+  assert.match(cookieHeader,/Path=\/; Secure; HttpOnly; SameSite=Lax/);
+  assert.ok(!cookieHeader.includes(password));
+  const cookie=cookieHeader.split(";")[0];
+  const headers={Cookie:cookie};
+  assert.match(await (await api.fetch(new Request(admin,{headers}))).text(),/id="visit-settings"/);
+  assert.equal((await api.fetch(new Request(admin+"?view=script",{headers}))).status,200);
+  const forgedCookie=cookie.replace(/.$/,char=>char==="A" ? "B" : "A");
+  assert.equal((await api.fetch(new Request(admin,{headers:{Cookie:forgedCookie}}))).status,401);
+  assert.equal((await api.fetch(publish(admin+"?view=settings",cookie,0,"https://elsewhere.test"))).status,403);
+  assert.equal((await api.fetch(publish(admin+"?view=settings",cookie,0))).status,200);
+  assert.equal((await api.fetch(publish(admin+"?view=settings",cookie,0))).status,409);
+  const result=await (await publicAPI.fetch(new Request(origin+"/api/visit-settings"))).json();
+  assert.deepEqual(result.settings,settings);
+  assert.equal(result.revision,1);
+  const logout=await api.fetch(new Request(admin+"?view=logout",{method:"POST",headers:{Origin:origin,...headers}}));
+  assert.match(logout.headers.get("set-cookie"),/Max-Age=0/);
+  assert.equal((await withPassword("replacement").fetch(new Request(admin,{headers}))).status,401);
+  advance(8*60*60*1000);
+  assert.equal((await api.fetch(new Request(admin,{headers}))).status,401);
+});
 
-  const visitorOnly = visitSettingsAPI(connect, {VISIT_SETTINGS_ADMIN_TOKEN: visitAdminKey});
-  assert.equal((await visitorOnly.fetch(request("POST", adminKey))).status, 403);
-
-  const launch = await visitorOnly.fetch(request("POST", visitAdminKey));
-  assert.equal(launch.status, 200);
-  const {launchToken} = await launch.json();
-  assert.match(launchToken, /^visit-launch-v1\./);
-  assert.equal((await visitorOnly.fetch(request("PUT", launchToken, 2))).status, 403);
-  assert.equal((await visitorOnly.fetch(request("POST", launchToken, undefined, "https://example.test"))).status, 403);
-  const handoff = await visitorOnly.fetch(request("POST", launchToken));
-  assert.equal(handoff.status, 200);
-  const {session: browserSession} = await handoff.json();
-  assert.equal(row.revision, 2);
-  assert.equal((await visitorOnly.fetch(request("POST", browserSession.token))).status, 403);
-  assert.equal((await visitorOnly.fetch(request("PUT", browserSession.token, 2))).status, 200);
-  now += 120_000;
-  assert.equal((await visitorOnly.fetch(request("POST", launchToken))).status, 403);
-
-  const rememberBody = JSON.stringify({rememberBrowser: true});
-  assert.equal((await visitorOnly.fetch(request("POST", "", undefined, origin, rememberBody))).status, 403);
-  const registration = await visitorOnly.fetch(request("POST", browserSession.token, undefined, origin, rememberBody));
-  assert.equal(registration.status, 200);
-  const {session: registeredBrowser} = await registration.json();
-  assert.match(registeredBrowser.token, /^visit-browser-v1\./);
-  assert.match([...registeredBrowsers][0], /^[a-f0-9]{64}$/);
-  assert.equal(row.revision, 3);
-  now = browserSession.expiresAt + 365 * 24 * 60 * 60 * 1000;
-  assert.equal((await visitorOnly.fetch(request("PUT", browserSession.token, 3))).status, 403);
-  assert.equal((await visitorOnly.fetch(request("PUT", registeredBrowser.token, 3))).status, 200);
-  assert.equal((await rotated.fetch(request("PUT", registeredBrowser.token, 4))).status, 403);
-  assert.equal((await visitorOnly.fetch(request("DELETE", registeredBrowser.token, undefined, "https://example.test"))).status, 403);
-  assert.equal((await visitorOnly.fetch(request("DELETE", registeredBrowser.token))).status, 200);
-  assert.equal((await visitorOnly.fetch(request("PUT", registeredBrowser.token, 4))).status, 403);
-  assert.equal(row.revision, 4);
+test("password attempts are limited across callers and recover after the login window",async()=>{
+  const {api,advance}=fixture();
+  for(let attempt=0;attempt<8;attempt++) assert.equal((await login(api,"wrong")).status,401);
+  const blocked=await login(api,password);
+  assert.equal(blocked.status,429);
+  assert.equal(blocked.headers.has("set-cookie"),false);
+  assert.ok(Number(blocked.headers.get("retry-after"))>0);
+  advance(15*60*1000);
+  assert.equal((await login(api,password)).status,303);
+  assert.equal((await fixture("").api.fetch(new Request(admin))).status,503);
 });
