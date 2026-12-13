@@ -13,6 +13,7 @@
   const tabKey = "kcua-visit-analytics-session";
   const idleKey = "kcua-visit-timeline-reset";
   const idleMs = 5 * 60000;
+  const dwellIntervalMs = 15000;
   const queueLimit = 800;
   const stationPattern = /^[1-3]\.[A-Za-z0-9_-]{43}$/;
   const uuidPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
@@ -91,7 +92,8 @@
   const pending = new Map();
   const handled = new WeakSet();
   const locations = new WeakMap();
-  let sending = false, sendTimer, retryAt = 0, retryDelay = 0, detail, seen = false, rejected = false;
+  let sending = false, flushAfterRequest = false, sendTimer, retryAt = 0, retryDelay = 0;
+  let detail, seen = false, rejected = false, dwellStart = null;
 
   function stillRegistered() {
     try {
@@ -103,9 +105,10 @@
 
   function markActivity(at) {
     if (session?.identity !== identity || !(at - session.last < idleMs && at >= session.last)) {
+      checkpoint(at, true);
       session = {id: crypto.randomUUID(), identity, last: at};
+      if (detail) detail.ms = 0;
       seen = false;
-      detail = undefined;
     }
     session.last = at;
   }
@@ -125,15 +128,32 @@
     }
   }
 
+  // Save disjoint slices so a tab close or failed final request loses at most the latest checkpoint.
+  function checkpoint(at = Date.now(), stop = false) {
+    if (dwellStart === null) return;
+    const deadline = session.last + idleMs;
+    const end = Math.min(at, deadline);
+    const ms = Math.min(dwellIntervalMs * 2, end - dwellStart);
+    dwellStart = stop || at >= deadline ? null : at;
+    if (ms > 0 && stillRegistered()) {
+      if (detail) detail.ms += ms;
+      record("dwell", {ms, ...(detail && {work: detail.work})}, null, end);
+    }
+  }
+
   function track(kind, details = {}, event = undefined, at = Date.now()) {
     if ((event && !event.isTrusted) || !stillRegistered() || document.hidden) return;
     markActivity(at);
+    if (dwellStart === null) dwellStart = at;
     if (!seen) {
       seen = true;
       record("view", {}, null, at);
     }
     if (kind === "view") return;
-    if (kind === "work") detail = {work: details.work, at};
+    if (kind === "work") {
+      checkpoint(at);
+      detail = {work: details.work, ms: 0};
+    }
     if (event) handled.add(event);
     const cell = event ? locations.get(event) ?? null : null;
     record(kind, details, cell, at);
@@ -168,7 +188,11 @@
   }
 
   async function send(keepalive = false) {
-    if (sending || !stillRegistered()) return;
+    if (sending) {
+      if (keepalive) flushAfterRequest = true;
+      return;
+    }
+    if (!stillRegistered()) return;
     const batch = getQueue();
     if (!batch.length || !navigator.onLine || Date.now() < retryAt) return;
     sending = true;
@@ -195,6 +219,10 @@
       retryAt = Date.now() + retryDelay;
     } finally {
       sending = false;
+      if (flushAfterRequest) {
+        flushAfterRequest = false;
+        send(true);
+      }
     }
     if (batch.length === 40 && !keepalive && !retryDelay) send();
   }
@@ -236,9 +264,9 @@
     const historyEvent = target.closest(".event-button");
     if (historyEvent) return track("history", {title: historyEvent.querySelector("strong").textContent.slice(0, 160),
       selected: !historyEvent.parentElement.open, period: readPeriod(historyEvent)}, event);
-    if (locations.has(event)) queueMicrotask(() => {
+    if (locations.has(event)) setTimeout(() => {
       if (!handled.has(event)) track("tap", {}, event);
-    });
+    }, 0);
   }
 
   // Combine consecutive user-driven scroll frames. Layout jumps and auto-scrolling galleries are excluded.
@@ -274,10 +302,15 @@
   document.addEventListener("close", event => {
     if (event.target.id !== "detail" || !detail) return;
     const previous = detail;
+    const at = Date.now();
+    checkpoint(at);
     detail = undefined;
-    if (Date.now() - previous.at < idleMs)
-      track("close", {work: previous.work, seconds: Math.max(0, Math.floor((Date.now() - previous.at) / 1000))});
+    if (at - session.last < idleMs)
+      track("close", {work: previous.work, seconds: Math.min(86400, Math.floor(previous.ms / 1000)), visible: true}, undefined, at);
   }, true);
+  for (const type of ["pointerdown", "wheel", "touchmove", "keydown", "input"]) {
+    document.addEventListener(type, event => track("view", {}, event), {capture: true, passive: true});
+  }
   for (const type of ["wheel", "touchmove"]) document.addEventListener(type, armScroll, {capture: true, passive: true});
   document.addEventListener("keydown", event => {
     if (["ArrowUp", "ArrowDown", "ArrowRight", "ArrowLeft", "PageUp", "PageDown", "Home", "End", " "].includes(event.key) &&
@@ -293,11 +326,15 @@
     if (Date.now() - lastScrollRecord > 2500) finishScroll();
     else scrollTimer = setTimeout(finishScroll, 400);
   }, {capture: true, passive: true});
+  function stopAndSend() {
+    checkpoint(Date.now(), true);
+    send(true);
+  }
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) send(true);
-    else if (!automatic && !seen) track("view");
+    if (document.hidden) stopAndSend();
+    else if (!automatic || seen) track("view");
   });
-  window.addEventListener("pagehide", () => send(true));
+  window.addEventListener("pagehide", stopAndSend);
   window.addEventListener("pageshow", event => {
     if (!event.persisted) return;
     try { session = JSON.parse(tab.getItem(tabKey)) ?? session; } catch { /* Keep the previous session. */ }
@@ -306,7 +343,12 @@
   });
   window.addEventListener("online", () => { retryAt = 0; send(); });
   setInterval(send, 8000);
-  if (!automatic) track("view", {}, undefined, openedAt);
+  setInterval(() => { if (!document.hidden) checkpoint(); }, dwellIntervalMs);
+  if (!automatic) {
+    track("view", {}, undefined, openedAt);
+    const alreadyOpened = document.querySelector("#detail[open][data-analytics-work]");
+    if (alreadyOpened) track("work", {work: alreadyOpened.dataset.analyticsWork, title: alreadyOpened.querySelector("h2").textContent.slice(0, 160)});
+  }
   else if (firstDetection) {
     markActivity(openedAt);
     record("detect", {}, null, openedAt);

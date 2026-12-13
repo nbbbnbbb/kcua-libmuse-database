@@ -14,6 +14,7 @@ await sql.transaction([
     cell jsonb
   )`,
   sql`CREATE INDEX IF NOT EXISTS visit_analytics_time_idx ON visit_analytics_events (occurred_at DESC, id DESC)`,
+  sql`CREATE INDEX IF NOT EXISTS visit_analytics_session_idx ON visit_analytics_events (session_id, occurred_at)`,
   sql`ALTER TABLE visit_analytics_events
     ALTER COLUMN station DROP NOT NULL,
     ADD COLUMN IF NOT EXISTS device_id uuid,

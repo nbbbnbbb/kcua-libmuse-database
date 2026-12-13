@@ -42,6 +42,22 @@ test("visitor events keep catalog data and click cells while dropping search tex
   assert.equal(api.normalizeVisitEvents(Array(41).fill(batch[0]), now), null);
 });
 
+test("visible-time slices are bounded, distinguish a work from a page, and cannot add click heat", () => {
+  const sample = {x:1,y:1,layout:"landscape",layer:"page",input:"mouse"};
+  const normalized = JSON.parse(JSON.stringify(api.normalizeVisitEvents([
+    event("dwell", {ms:15000}), event("dwell", {ms:7010,work:"001234",title:"ignored"}, sample),
+    event("dwell", {ms:30001}), event("dwell", {ms:0}), event("dwell", {ms:1000,work:"invalid"}),
+  ], now)));
+  assert.equal(normalized.length, 2);
+  assert.deepEqual(normalized[0].details, {ms:15000});
+  assert.deepEqual(normalized[1].details, {ms:7010,work:"001234"});
+  assert.equal(normalized[1].cell, null);
+  const closed = api.normalizeVisitEvents([event("close", {work:"001234",seconds:340}),
+    event("close", {work:"001234",seconds:340,visible:true})], now);
+  assert.equal(closed.length, 1);
+  assert.equal(closed[0].details.visible, true);
+});
+
 test("collector verifies origin, registration and payload size before opening Neon", async () => {
   const writes = [];
   const collection = api.visitEventsAPI(() => async (sql, ...params) => {
@@ -118,4 +134,8 @@ test("report dates use Japan time and reject invalid station, date, slot, locati
   assert.equal(normalize("station=auto").automaticOnly, true);
   assert.equal(normalize(`device=${session}&network=1111111111111111`).device, session);
   assert.equal(normalize("network=202.252.197.22"), null);
+  assert.equal(normalize("full=1").wholeSession, false);
+  assert.equal(normalize(`session=${session}&full=1`).wholeSession, true);
+  assert.equal(normalize("sessionPage=2").sessionPage, 2);
+  assert.equal(normalize("sessionPage=0"), null);
 });

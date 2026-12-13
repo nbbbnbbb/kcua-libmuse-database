@@ -79,11 +79,11 @@ function rebuildGallery(extend=false){
     result.querySelector(`.gallery-set:not(.gallery-copy) [data-work="${active.dataset.work}"]`)?.focus({preventScroll:true});
   }
 }
-function openGalleryWork(work){
+function openGalleryWork(work,event){
   const params=new URLSearchParams({year:work.firstYear??"undated",work:work.id});
   const link=el("a","年表で見る","visit-detail-link");
   link.href="./visit-timeline.html#"+params;
-  details(work,link,settings.trim);
+  details(work,link,settings.trim,event);
 }
 function openLinkedWork(){
   const id=new URLSearchParams(location.hash.slice(1)).get("work");
