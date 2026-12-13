@@ -23,6 +23,8 @@
   const fromToday = days => new Date(Date.parse(`${today()}T00:00:00Z`) - days * day).toISOString().slice(0, 10);
   const advanced = new URLSearchParams();
   let cursors = [null], currentRequest, nextCursor, result = null;
+  let sessionPage = 1, selectedSession, sessionRequest, sessionCursors = [null], sessionNext;
+  const sessionPageSize = 12;
   const browserLabel = device => `ブラウザー ${device.slice(0, 8).toUpperCase()}`;
   const networkLabel = network => `接続元 ${network.slice(0, 8).toUpperCase()}`;
   const deviceLabel = item => item.station ? `端末${item.station}` : item.device ? browserLabel(item.device) : "端末不明";
@@ -59,7 +61,6 @@
   function showActiveFilters() {
     const host = $("active-filters");
     const values = [];
-    if (advanced.has("session")) values.push(["session", "同じ利用セッション"]);
     if (advanced.has("device")) values.push(["device", browserLabel(advanced.get("device"))]);
     if (advanced.has("network")) values.push(["network", networkLabel(advanced.get("network"))]);
     if (advanced.has("slot")) {
@@ -100,13 +101,14 @@
     currentRequest = controller;
     status("読み込んでいます…");
     $("report-results").setAttribute("aria-busy", "true");
-    $("prev").disabled = $("next").disabled = true;
+    $("prev").disabled = $("next").disabled = $("session-prev").disabled = $("session-next").disabled = true;
     const params = new URLSearchParams(new FormData(form));
     for (const [key, value] of advanced) params.set(key, value);
     params.set("view", "report");
     params.set("screen", $("map-page").value);
     params.set("layout", $("map-layout").value);
     params.set("layer", $("map-layer").value);
+    params.set("sessionPage", sessionPage);
     if (cursor) params.set("cursor", cursor);
     try {
       const data = await read(params, AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]));
@@ -131,6 +133,7 @@
     $("map-page").disabled = Boolean(fields.page.value);
     showActiveFilters();
     cursors = [null];
+    sessionPage = 1;
     load(null);
   }
 
@@ -210,7 +213,7 @@
   function renderDevices(devices, total) {
     const cards = devices.map(item => {
       const current = item.station ? fields.station.value === String(item.station) : advanced.get("device") === item.device;
-      const card = button(undefined, () => { advanced.delete("session"); filterDevice(item, true); }, "device");
+      const card = button(undefined, () => filterDevice(item, true), "device");
       card.setAttribute("aria-pressed", String(current));
       card.append(el("strong", deviceLabel(item)), el("span", `${count(item.sessions)}セッション · ${count(item.operations)}件の閲覧・操作`),
         el("span", `期間内の最初 ${formatTime(item.first)}`), el("span", `最終記録 ${formatTime(item.latest)}`));
@@ -254,12 +257,12 @@
   }
 
   function description(kind, detail) {
-    const {value, selected, period, title, work, seconds, area, direction, distance} = detail;
+    const {value, selected, period, title, seconds, area, direction, distance, visible} = detail;
     const state = selected === undefined ? "" : selected ? "を表示" : "を閉じる";
     const inPeriod = period ? `（${year(period)}）` : "";
     switch (kind) {
       case "work": return `${title}${inPeriod}`;
-      case "close": return `開いてから閉じるまで約${count(seconds)}秒`;
+      case "close": return visible ? `資料詳細の表示 約${count(seconds)}秒` : `開いてから閉じるまで約${count(seconds)}秒`;
       case "nav": return `${pageNames[value]}へ`;
       case "kind": return value;
       case "tag": return `${value}を${selected ? "選択" : "解除"}`;
@@ -276,14 +279,14 @@
     }
   }
 
-  function renderLog(events, total) {
+  function renderLogRows(host, events, interactive) {
     const rows = events.map(item => {
       const row = el("tr");
       const time = el("time", formatTime(item.at));
       time.dateTime = item.at;
       row.insertCell().append(time);
       const sourceDevice = row.insertCell();
-      sourceDevice.append(button(deviceLabel(item), () => { advanced.delete("session"); filterDevice(item, true); }));
+      sourceDevice.append(interactive ? button(deviceLabel(item), () => filterDevice(item, true)) : el("span", deviceLabel(item)));
       if (item.network) sourceDevice.append(el("small", networkLabel(item.network)));
       row.insertCell().textContent = pageNames[item.page];
       row.insertCell().textContent = actions[item.kind];
@@ -297,37 +300,171 @@
       }
       detail.textContent = text || (parts.length ? "" : "—");
       if (parts.length) detail.append(el("small", parts.join(" ／ ")));
-      const session = row.insertCell();
-      if (!advanced.has("session")) session.append(button("利用の流れ", () => {
-        fields.kind.value = fields.work.value = fields.page.value = "";
-        fields.station.value = item.station ? String(item.station) : "";
-        advanced.delete("device");
-        advanced.delete("network");
-        advanced.delete("slot");
-        advanced.delete("position");
-        setFilter("session", item.session);
-      }));
-      else session.textContent = item.session.slice(0, 8);
+      if (interactive) row.insertCell().append(button("利用の流れ", () => openSession(item.session)));
       return row;
     });
     if (!rows.length) {
       const row = el("tr");
       const cell = row.insertCell();
-      cell.colSpan = 6;
+      cell.colSpan = interactive ? 6 : 5;
       cell.textContent = "表示するログがありません。";
       rows.push(row);
     }
-    $("events").replaceChildren(...rows);
-    const offset = (cursors.length - 1) * 100;
-    $("page-label").textContent = events.length ? `${count(offset + 1)}〜${count(offset + events.length)}件 ／ 全${count(total)}件` : "0件";
+    $(host).replaceChildren(...rows);
+  }
+
+  function pageLabel(offset, length, total) {
+    return length ? `${count(offset + 1)}〜${count(offset + length)}件 ／ 全${count(total)}件` : "0件";
+  }
+
+  function renderLog(events, total) {
+    renderLogRows("events", events, true);
+    $("page-label").textContent = pageLabel((cursors.length - 1) * 100, events.length, total);
     $("prev").disabled = cursors.length === 1;
     $("next").disabled = !nextCursor;
-    $("log-order").textContent = advanced.has("session") ? "選んだセッションの操作を古い順に表示しています。" :
-      "新しい順。「利用の流れ」で、同じセッションの画面移動と操作を時系列で確認できます。";
+  }
+
+  function duration(ms) {
+    if (ms === null || ms === undefined) return "—";
+    if (ms > 0 && ms < 1000) return "1秒未満";
+    const seconds = Math.floor(ms / 1000);
+    const minutes = Math.floor(seconds / 60);
+    if (minutes >= 60) return `${count(Math.floor(minutes / 60))}時間${minutes % 60}分`;
+    if (minutes) return `${count(minutes)}分${seconds % 60}秒`;
+    return `${count(seconds)}秒`;
+  }
+
+  function timeParts(item) {
+    return [["資料詳細", "detail", item.detail_ms], ["年表", "timeline", item.timeline_ms],
+      ["その他", "other", item.gallery_ms + item.exhibition_ms]];
+  }
+
+  function timeBar(item, scale) {
+    const parts = timeParts(item);
+    const bar = el("span", undefined, item.total_ms === null ? "time-bar time-bar-empty" : "time-bar");
+    bar.setAttribute("aria-hidden", "true");
+    for (const [label, type, ms] of parts) {
+      if (!ms) continue;
+      const segment = el("span", undefined, `time-${type}`);
+      segment.style.flexBasis = `${100 * ms / scale}%`;
+      segment.title = `${label} ${duration(ms)}`;
+      bar.append(segment);
+    }
+    return bar;
+  }
+
+  function renderSessions(sessions, totals) {
+    const scale = Math.max(1, ...sessions.map(item => item.total_ms ?? 0));
+    const rows = sessions.map(item => {
+      const row = button(undefined, () => openSession(item.session), "session-item");
+      const time = el("span");
+      time.append(el("strong", formatTime(item.started)), el("small", deviceLabel(item)));
+      const breakdown = el("span", undefined, "session-breakdown");
+      breakdown.append(timeBar(item, scale));
+      const notes = el("span", undefined, "session-times");
+      if (item.total_ms === null) {
+        notes.textContent = item.legacy_ms === null ? "時間の計測記録なし" : `旧ログの資料開閉間隔 ${duration(item.legacy_ms)}`;
+      } else {
+        for (const [label, type, ms] of timeParts(item)) {
+          const text = el("span");
+          text.append(el("i", undefined, `time-dot time-${type}`), `${label} ${duration(ms)}`);
+          notes.append(text);
+        }
+      }
+      breakdown.append(notes);
+      const total = el("span");
+      total.append(el("strong", duration(item.total_ms), "time-total"),
+        el("small", `資料 ${count(item.distinct_works)}件 · ${count(item.opened)}回`));
+      row.append(time, breakdown, total);
+      return row;
+    });
+    $("session-list").replaceChildren(...(rows.length ? rows : [el("p", "条件に合うセッションはありません。", "empty")]));
+    const offset = (sessionPage - 1) * sessionPageSize;
+    $("session-page").textContent = pageLabel(offset, rows.length, totals.count);
+    $("session-prev").disabled = sessionPage === 1;
+    $("session-next").disabled = offset + rows.length >= totals.count || !rows.length;
+  }
+
+  function renderSessionDetail(data) {
+    const item = data.sessions[0];
+    if (!item) {
+      $("session-status").textContent = "このセッションの滞在・閲覧記録はありません。";
+      return;
+    }
+    $("session-meta").textContent = `${formatTime(item.started)} 〜 ${formatTime(item.latest)} · ${deviceLabel(item)}`;
+    const measured = item.total_ms !== null;
+    $("session-status").textContent = measured ? `資料 ${count(item.distinct_works)}件を計${count(item.opened)}回表示` :
+      "滞在時間の計測開始前のセッションです。記録がある資料は、開いてから閉じるまでの時間を表示しています。";
+    $("dialog-bar").replaceChildren(...(measured ? [timeBar(item, Math.max(item.total_ms, 1))] : []));
+    const values = [["滞在時間", item.total_ms], ["資料詳細", measured ? item.detail_ms : item.legacy_ms],
+      ["年表", measured ? item.timeline_ms : null], ["絵を見る", measured ? item.gallery_ms : null], ["第1期の出品作品", measured ? item.exhibition_ms : null]];
+    $("dialog-times").replaceChildren(...values.map(([label, ms]) => {
+      const metric = el("div");
+      metric.append(el("dt", label), el("dd", duration(ms)));
+      return metric;
+    }));
+    $("session-breakdown").hidden = false;
+    const materials = data.sessionWorks.map(work => {
+      const row = el("tr");
+      const title = row.insertCell();
+      title.append(el("span", work.title || "名称の記録なし"), el("small", `資料番号 ${work.work}`));
+      row.insertCell().textContent = `${count(work.opened)}回`;
+      row.insertCell().textContent = duration(measured ? work.total_ms : work.legacy_ms);
+      return row;
+    });
+    if (!materials.length) {
+      const row = el("tr"), cell = row.insertCell();
+      cell.colSpan = 3;
+      cell.textContent = "このセッションで開いた資料はありません。";
+      materials.push(row);
+    }
+    $("material-rows").replaceChildren(...materials);
+    $("session-materials").hidden = false;
+    renderLogRows("session-events", data.events, false);
+    $("session-log").hidden = false;
+    $("session-event-page").textContent = pageLabel((sessionCursors.length - 1) * 100, data.events.length, data.totals.events);
+    $("session-event-prev").disabled = sessionCursors.length === 1;
+    $("session-event-next").disabled = !sessionNext;
+  }
+
+  async function loadSession(cursor) {
+    sessionRequest?.abort();
+    const controller = new AbortController();
+    sessionRequest = controller;
+    $("session-event-prev").disabled = $("session-event-next").disabled = true;
+    $("session-status").textContent = "読み込んでいます…";
+    const params = new URLSearchParams({view: "report", session: selectedSession, full: "1"});
+    if (cursor) params.set("cursor", cursor);
+    try {
+      const data = await read(params, AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]));
+      if (controller.signal.aborted) return;
+      sessionNext = data.next;
+      renderSessionDetail(data);
+    } catch (error) {
+      if (!controller.signal.aborted) $("session-status").textContent = error.message;
+    }
+  }
+
+  function openSession(id) {
+    selectedSession = id;
+    sessionCursors = [null];
+    $("session-meta").textContent = "";
+    for (const name of ["session-breakdown", "session-materials", "session-log"]) $(name).hidden = true;
+    $("session-log").open = false;
+    $("session-dialog").showModal();
+    loadSession(null);
   }
 
   function render(data) {
-    for (const key of ["devices", "sessions", "views", "works", "positions"]) $(`stat-${key}`).textContent = count(data.totals[key]);
+    const totals = data.sessionTotals;
+    $("stat-sessions").textContent = count(totals.count);
+    $("stat-works").textContent = count(totals.opened);
+    $("stat-average").textContent = duration(totals.average_ms);
+    $("stat-measured").textContent = `${count(totals.measured)}セッションを計測`;
+    $("stat-detail").textContent = duration(totals.detail_ms);
+    $("stat-timeline").textContent = duration(totals.timeline_ms);
+    $("device-count").textContent = `${count(data.totals.devices)}台の記録。カードを選ぶと、その端末に絞れます。`;
+    renderSessions(data.sessions, totals);
     renderDevices(data.devices, data.totals.devices);
     renderNetworks(data.networks);
     renderHours(data.hours);
@@ -398,7 +535,6 @@
   for (const control of [fields.station, fields.page, fields.kind]) control.addEventListener("change", () => {
     if (control === fields.page) advanced.delete("position");
     if (control === fields.station) {
-      advanced.delete("session");
       advanced.delete("device");
     }
     refresh();
@@ -406,6 +542,11 @@
   for (const id of ["map-page", "map-layout", "map-layer"]) $(id).addEventListener("change", () => setFilter("position", null));
   $("prev").addEventListener("click", () => { if (result && cursors.length > 1) { cursors.pop(); load(cursors.at(-1)); } });
   $("next").addEventListener("click", () => { if (nextCursor) { cursors.push(nextCursor); load(nextCursor); } });
+  $("session-prev").addEventListener("click", () => { sessionPage--; load(cursors.at(-1)); });
+  $("session-next").addEventListener("click", () => { sessionPage++; load(cursors.at(-1)); });
+  $("session-dialog").addEventListener("close", () => sessionRequest?.abort());
+  $("session-event-prev").addEventListener("click", () => { sessionCursors.pop(); loadSession(sessionCursors.at(-1)); });
+  $("session-event-next").addEventListener("click", () => { sessionCursors.push(sessionNext); loadSession(sessionNext); });
   dateRange(7);
   refresh();
 })();

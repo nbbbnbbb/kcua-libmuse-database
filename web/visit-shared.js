@@ -139,7 +139,8 @@ function imageInto(node,work,eager,trim=true){
   node.append(frame||img);
   return img;
 }
-function tile(work,{clone=false,trim=true,showDate=false,showArtist=false,markExhibit=true,onOpen=details}={}){
+function tile(work,{clone=false,trim=true,showDate=false,showArtist=false,markExhibit=true,
+  onOpen=(item,event)=>details(item,null,trim,event)}={}){
   const button=el("button","","tile"+(work.image?"":" no-image")), media=el("span","","media");
   button.type="button";
   const featured=markExhibit&&work.phaseOne?.length>0;
@@ -163,14 +164,10 @@ function tile(work,{clone=false,trim=true,showDate=false,showArtist=false,markEx
   }
   if(featured)button.append(el("span","第1期出品","phase-one-badge"));
   button.append(media,info);
-  button.addEventListener("click",event=>{
-    onOpen(work);
-    const tracker=globalThis.VisitAnalytics;
-    if(tracker)tracker.track("work", {work:work.id, title:work.title.replace(/\s+/g," ").slice(0,160), period:tracker.readPeriod(button)}, event);
-  });
+  button.addEventListener("click",event=>onOpen(work,event));
   return button;
 }
-function details(work,relatedLink,trim=true){
+function details(work,relatedLink,trim=true,event){
   const dialog=$("#detail"), host=$("#detail-body"), title=el("h2",work.title), info=el("dl");
   const media=el(work.image?"button":"div","","detail-media");
   if(work.image){
@@ -190,7 +187,10 @@ function details(work,relatedLink,trim=true){
   for(const [key,value] of fields)if(value)info.append(el("dt",key),el("dd",value));
   host.replaceChildren(title,media,info);
   if(relatedLink)host.append(relatedLink);
+  dialog.setAttribute("data-analytics-work", work.id);
   dialog.showModal();
+  const tracker=globalThis.VisitAnalytics;
+  if(tracker)tracker.track("work", {work:work.id, title:work.title.replace(/\s+/g," ").slice(0,160), period:tracker.readPeriod(event?.currentTarget)}, event);
 }
 
 async function loadVisitWorks(checklist=loadVisitChecklist()) {

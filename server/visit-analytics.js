@@ -3,7 +3,7 @@ import {BlockList, isIP} from "node:net";
 
 export const pages = ["timeline", "gallery", "exhibition"];
 export const stations = [1, 2, 3];
-export const kinds = ["view", "work", "close", "nav", "kind", "tag", "search", "images", "reset", "year", "history", "control", "scroll", "tap", "detect"];
+export const kinds = ["view", "work", "close", "nav", "kind", "tag", "search", "images", "reset", "year", "history", "control", "scroll", "tap", "detect", "dwell"];
 const controls = ["finder", "tags", "more", "motion", "fullscreen", "retry", "carousel-prev", "carousel-next",
   "imageless", "range", "history-more", "museum", "exhibit-info", "history-source"];
 const categories = ["すべて", "卒業制作", "絵手本・模本", "第1期の絵手本・模本", "その他"];
@@ -90,14 +90,19 @@ function yearValue(year) {
 }
 
 function normalizeDetails(kind, details) {
-  const {work, title, period, value, selected, direction, distance, seconds, area} = details ?? {};
+  const {work, title, period, value, selected, direction, distance, seconds, area, ms, visible} = details ?? {};
   switch (kind) {
     case "work": {
       const name = plainText(title, 160);
       return typeof work === "string" && accession.test(work) && name ? {work, title: name, ...(yearValue(period) ? {period} : {})} : null;
     }
     case "close":
-      return typeof work === "string" && accession.test(work) && Number.isInteger(seconds) && seconds >= 0 && seconds <= 300 ? {work, seconds} : null;
+      return typeof work === "string" && accession.test(work) && Number.isInteger(seconds) && seconds >= 0 && seconds <= (visible === true ? 86400 : 300) ?
+        {work, seconds, ...(visible === true && {visible})} : null;
+    case "dwell":
+      if (!Number.isInteger(ms) || ms < 1 || ms > 30000) return null;
+      if (work === undefined) return {ms};
+      return typeof work === "string" && accession.test(work) ? {ms, work} : null;
     case "nav": return pages.includes(value) ? {value} : null;
     case "kind": return categories.includes(value) ? {value} : null;
     case "tag": return plainText(value, 64) && typeof selected === "boolean" ? {value, selected} : null;
@@ -131,7 +136,7 @@ export function normalizeVisitEvents(value, now = Date.now()) {
         !pages.includes(event.page) || !kinds.includes(event.kind) || !Number.isSafeInteger(event.at) ||
         event.at < now - retentionDays * dayMs || event.at > now + 10 * 60000) return [];
     const details = normalizeDetails(event.kind, event.details);
-    const cell = normalizeCell(event.cell);
+    const cell = event.kind === "dwell" ? null : normalizeCell(event.cell);
     if (!details || (event.kind === "tap" && !cell)) return [];
     return [{id: event.id, session: event.session, at: new Date(event.at).toISOString(), page: event.page, kind: event.kind, details, cell}];
   });
@@ -176,6 +181,8 @@ export function normalizeVisitReport(params, now = Date.now()) {
   const station = params.get("station"), page = params.get("page"), kind = params.get("kind");
   const device = params.get("device"), network = params.get("network");
   const work = params.get("work"), session = params.get("session"), slot = params.get("slot"), cursor = params.get("cursor");
+  const wholeSession = Boolean(session) && params.get("full") === "1";
+  const sessionPage = Number(params.get("sessionPage") ?? 1);
   const layout = params.get("layout") ?? "landscape", layer = params.get("layer") ?? "page";
   const screenPage = page || params.get("screen") || "timeline", position = params.get("position");
   const [cursorAt, cursorId] = (cursor ?? "").split(",");
@@ -187,24 +194,26 @@ export function normalizeVisitReport(params, now = Date.now()) {
       (work && !accession.test(work)) || (session && !uuid.test(session)) || (slot && !/^[1-7]:(?:[01]?\d|2[0-3])$/.test(slot)) ||
       !layouts.includes(layout) || !layers.includes(layer) || !pages.includes(screenPage) ||
       (position && !/^(?:[0-9]|1[01]):[0-7]$/.test(position)) ||
+      !Number.isInteger(sessionPage) || sessionPage < 1 || sessionPage > 5000 ||
       (cursor && (!cursorId || !uuid.test(cursorId) || !Number.isFinite(cursorTime) || new Date(cursorTime).toISOString() !== cursorAt || cursor !== `${cursorAt},${cursorId}`))) return null;
   const [weekday, hour] = slot ? slot.split(":").map(Number) : [null, null];
   const [x, y] = position ? position.split(":").map(Number) : [null, null];
   return {start, end, station: station && station !== "auto" ? Number(station) : null, automaticOnly: station === "auto",
     device: device || null, network: network || null, page: page || null, kind: kind || null, work: work || null,
-    session: session || null, weekday, hour, layout, layer, screenPage, x, y,
+    session: session || null, wholeSession, sessionPage, weekday, hour, layout, layer, screenPage, x, y,
     cursorAt: cursor ? cursorAt : null, cursorId: cursor ? cursorId : null};
 }
 
 export async function readVisitReport(sql, filter) {
-  const {start, end, station, automaticOnly, device, network, page, kind, work, session, weekday, hour, layout, layer, screenPage, x, y, cursorAt, cursorId} = filter;
+  const {start, end, station, automaticOnly, device, network, page, kind, work, session, wholeSession, sessionPage,
+    weekday, hour, layout, layer, screenPage, x, y, cursorAt, cursorId} = filter;
   const chronological = Boolean(session);
   const [result] = await sql`WITH scoped AS (
     SELECT id, session_id, station, device_id, network_id, occurred_at, page, kind, details, cell,
       occurred_at AT TIME ZONE 'Asia/Tokyo' AS local_time
     FROM visit_analytics_events
-    WHERE occurred_at >= (${start}::date::timestamp AT TIME ZONE 'Asia/Tokyo')
-      AND occurred_at < ((${end}::date + 1)::timestamp AT TIME ZONE 'Asia/Tokyo')
+    WHERE (${wholeSession}::bool OR (occurred_at >= (${start}::date::timestamp AT TIME ZONE 'Asia/Tokyo')
+      AND occurred_at < ((${end}::date + 1)::timestamp AT TIME ZONE 'Asia/Tokyo')))
       AND occurred_at >= now() - (${retentionDays}::int * interval '1 day')
       AND (${station}::smallint IS NULL OR station = ${station})
       AND (NOT ${automaticOnly}::bool OR station IS NULL)
@@ -221,10 +230,10 @@ export async function readVisitReport(sql, filter) {
     FROM scoped
     WHERE (${weekday}::int IS NULL OR (extract(isodow FROM local_time) = ${weekday} AND extract(hour FROM local_time) = ${hour}::int))
   ), histogram AS (
-    SELECT weekday, hour, count(*)::int AS count FROM filtered WHERE kind NOT IN ('tap', 'detect') GROUP BY weekday, hour
+    SELECT weekday, hour, count(*)::int AS count FROM filtered WHERE kind NOT IN ('tap', 'detect', 'dwell') GROUP BY weekday, hour
   ), station_summary AS (
     SELECT station, device_id AS device, count(DISTINCT session_id) FILTER (WHERE kind <> 'detect')::int AS sessions,
-      count(*) FILTER (WHERE kind NOT IN ('tap', 'detect'))::int AS operations,
+      count(*) FILTER (WHERE kind NOT IN ('tap', 'detect', 'dwell'))::int AS operations,
       min(occurred_at) AS first, max(occurred_at) AS latest FROM filtered GROUP BY station, device_id
     ORDER BY station NULLS LAST, latest DESC, device_id LIMIT 15
   ), networks AS (
@@ -232,26 +241,53 @@ export async function readVisitReport(sql, filter) {
       max(occurred_at) AS latest FROM filtered WHERE network_id IS NOT NULL GROUP BY network_id
     ORDER BY devices DESC, latest DESC, network LIMIT 8
   ), action_summary AS (
-    SELECT kind, count(*)::int AS count FROM filtered GROUP BY kind
+    SELECT kind, count(*)::int AS count FROM filtered WHERE kind <> 'dwell' GROUP BY kind
   ), screen AS (
     SELECT (cell->>'x')::int AS x, (cell->>'y')::int AS y, count(*)::int AS count
     FROM filtered WHERE page = ${screenPage} AND cell->>'layout' = ${layout} AND cell->>'layer' = ${layer} GROUP BY 1, 2
   ), ranked AS (
     SELECT details->>'work' AS work, (array_agg(details->>'title' ORDER BY occurred_at DESC))[1] AS title,
       count(*)::int AS count FROM filtered WHERE kind = 'work' GROUP BY 1 ORDER BY count DESC, work LIMIT 12
+  ), session_matches AS (
+    SELECT DISTINCT session_id FROM filtered WHERE kind <> 'detect'
+  ), session_events AS MATERIALIZED (
+    SELECT events.session_id, station, device_id, occurred_at, kind, page, details->>'work' AS work, details->>'title' AS title,
+      CASE WHEN kind = 'dwell' THEN (details->>'ms')::int END AS ms,
+      CASE WHEN kind = 'close' THEN (details->>'seconds')::int * 1000 END AS legacy_ms
+    FROM visit_analytics_events events JOIN session_matches USING (session_id)
+    WHERE occurred_at >= now() - (${retentionDays}::int * interval '1 day') AND kind <> 'detect'
+  ), session_rollup AS MATERIALIZED (
+    SELECT session_id AS session, max(station) AS station, max(device_id::text) AS device,
+      min(occurred_at - COALESCE(ms, 0) * interval '1 millisecond') AS started, max(occurred_at) AS latest,
+      count(*) FILTER (WHERE kind = 'work')::int AS opened,
+      count(DISTINCT work) FILTER (WHERE kind = 'work' OR ms IS NOT NULL)::int AS distinct_works,
+      sum(ms) AS total_ms,
+      COALESCE(sum(ms) FILTER (WHERE work IS NOT NULL), 0) AS detail_ms,
+      COALESCE(sum(ms) FILTER (WHERE work IS NULL AND page = 'timeline'), 0) AS timeline_ms,
+      COALESCE(sum(ms) FILTER (WHERE work IS NULL AND page = 'gallery'), 0) AS gallery_ms,
+      COALESCE(sum(ms) FILTER (WHERE work IS NULL AND page = 'exhibition'), 0) AS exhibition_ms,
+      sum(legacy_ms) AS legacy_ms
+    FROM session_events GROUP BY session_id
+  ), session_rows AS (
+    SELECT * FROM session_rollup ORDER BY started DESC, session DESC LIMIT 12 OFFSET ${(sessionPage - 1) * 12}
+  ), session_works AS (
+    SELECT work, max(title) AS title, count(*) FILTER (WHERE kind = 'work')::int AS opened,
+      sum(ms) AS total_ms, sum(legacy_ms) AS legacy_ms
+    FROM session_events WHERE session_id = ${session}::uuid AND work IS NOT NULL
+    GROUP BY work HAVING count(*) FILTER (WHERE kind = 'work' OR ms IS NOT NULL OR legacy_ms IS NOT NULL) > 0
   ), log AS (
     SELECT id, session_id AS session, station, device_id AS device, network_id AS network, occurred_at AS at, page, kind, details, cell FROM filtered
-    WHERE ${cursorAt}::timestamptz IS NULL OR CASE WHEN ${chronological}::bool
+    WHERE kind <> 'dwell' AND (${cursorAt}::timestamptz IS NULL OR CASE WHEN ${chronological}::bool
       THEN (occurred_at, id) > (${cursorAt}::timestamptz, ${cursorId}::uuid)
-      ELSE (occurred_at, id) < (${cursorAt}::timestamptz, ${cursorId}::uuid) END
+      ELSE (occurred_at, id) < (${cursorAt}::timestamptz, ${cursorId}::uuid) END)
     ORDER BY CASE WHEN ${chronological}::bool THEN occurred_at END, CASE WHEN ${chronological}::bool THEN id END,
       occurred_at DESC, id DESC LIMIT 101
   )
-  SELECT jsonb_build_object('events', count(*)::int, 'sessions', count(DISTINCT session_id) FILTER (WHERE kind <> 'detect')::int,
+  SELECT jsonb_build_object('events', count(*) FILTER (WHERE kind <> 'dwell')::int, 'sessions', count(DISTINCT session_id) FILTER (WHERE kind <> 'detect')::int,
       'devices', count(DISTINCT COALESCE('s:' || station, device_id::text))::int,
       'views', count(*) FILTER (WHERE kind = 'view')::int,
       'works', count(*) FILTER (WHERE kind = 'work')::int,
-      'operations', count(*) FILTER (WHERE kind NOT IN ('tap', 'detect'))::int,
+      'operations', count(*) FILTER (WHERE kind NOT IN ('tap', 'detect', 'dwell'))::int,
       'positions', count(*) FILTER (WHERE cell IS NOT NULL)::int) AS totals,
     COALESCE((SELECT jsonb_agg(histogram) FROM histogram), '[]') AS hours,
     COALESCE((SELECT jsonb_agg(station_summary ORDER BY station NULLS LAST, latest DESC, device) FROM station_summary), '[]') AS devices,
@@ -259,6 +295,12 @@ export async function readVisitReport(sql, filter) {
     COALESCE((SELECT jsonb_agg(action_summary ORDER BY count DESC, kind) FROM action_summary), '[]') AS actions,
     COALESCE((SELECT jsonb_agg(screen) FROM screen), '[]') AS grid,
     COALESCE((SELECT jsonb_agg(ranked ORDER BY count DESC, work) FROM ranked), '[]') AS works,
+    (SELECT jsonb_build_object('count', count(*)::int, 'measured', count(total_ms)::int, 'average_ms', avg(total_ms),
+      'detail_ms', sum(detail_ms) FILTER (WHERE total_ms IS NOT NULL), 'timeline_ms', sum(timeline_ms) FILTER (WHERE total_ms IS NOT NULL),
+      'opened', COALESCE(sum(opened), 0)) FROM session_rollup) AS "sessionTotals",
+    COALESCE((SELECT jsonb_agg(session_rows ORDER BY started DESC, session DESC) FROM session_rows), '[]') AS sessions,
+    COALESCE((SELECT jsonb_agg(session_works ORDER BY total_ms DESC NULLS LAST, legacy_ms DESC NULLS LAST, opened DESC, work)
+      FROM session_works), '[]') AS "sessionWorks",
     COALESCE((SELECT jsonb_agg(log ORDER BY CASE WHEN ${chronological}::bool THEN at END,
       CASE WHEN ${chronological}::bool THEN id END, at DESC, id DESC) FROM log), '[]') AS events FROM filtered`;
   const more = result.events.length > 100;

@@ -28,6 +28,16 @@
     #report-status{min-height:1.3em;color:var(--sub);font-size:.84rem}#report-status[data-error]{color:#ffbb9b}#report-results{display:grid;gap:1rem}
     .metrics,.devices{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:.6rem}.metric,.device{min-width:0;background:var(--field);border:1px solid var(--line);border-radius:.35rem;padding:.7rem .85rem}
     .metric span,.device span{display:block;color:var(--sub);font-size:.83rem}.metric strong{font-size:clamp(1.45rem,4vw,2.5rem);font-weight:550;line-height:1.15;font-variant-numeric:tabular-nums;color:var(--gold)}
+    .time-total{font-variant-numeric:tabular-nums}.session-legend,.session-times{display:flex;flex-wrap:wrap;gap:.25rem .75rem;color:var(--sub);font-size:.79rem}.session-legend span,.session-times span{display:inline-flex;align-items:center;gap:.32rem}
+    .time-dot{display:inline-block;width:.66rem;height:.66rem;border-radius:.14rem}.time-detail{background:#edbe78}.time-timeline{background:#8dbeb1}.time-other{background:#a5a2bd}
+    .session-list{display:grid;gap:.5rem}.session-item{display:grid;grid-template-columns:minmax(10rem,.8fr) minmax(16rem,2fr) minmax(6rem,.55fr);gap:.55rem 1rem;width:100%;text-align:left;align-items:center;padding:.67rem .78rem}
+    .session-item span{min-width:0}.session-item strong,.session-item small{display:block}.session-item small{color:var(--sub);font-size:.78rem}.session-item .time-total{font-size:1.04rem;color:var(--gold)}
+    .session-breakdown{display:grid;gap:.3rem}.time-bar{display:flex;width:100%;height:.65rem;background:#35332b;border-radius:.2rem;overflow:hidden}.time-bar span{display:block;height:100%}.time-bar-empty{opacity:.48}
+    .details-panel>summary{cursor:pointer;font-weight:650}.details-panel[open]>summary{margin-bottom:.8rem}
+    .session-dialog{width:min(calc(100% - 1.5rem),52rem);max-height:90vh;padding:0;border:1px solid var(--line);border-radius:var(--radius);background:var(--paper);color:var(--ink);overflow:auto}.session-dialog::backdrop{background:#0e0d0bd5}
+    .dialog-body{padding:clamp(.85rem,3vw,1.45rem);display:grid;gap:1.1rem}.dialog-head{display:flex;justify-content:space-between;align-items:flex-start;gap:.6rem}.dialog-head h2{font-size:1.5rem}.dialog-head button{white-space:nowrap}
+    .dialog-times{display:grid;grid-template-columns:repeat(auto-fit,minmax(7rem,1fr));gap:.4rem;margin:.65rem 0 0}.dialog-times div{border:1px solid var(--line);border-radius:.28rem;padding:.42rem .6rem}.dialog-times dt{font-size:.76rem;color:var(--sub)}.dialog-times dd{margin:0;font-variant-numeric:tabular-nums}
+    .material-table{width:100%;border-collapse:collapse;font-size:.85rem;margin-top:.45rem}.material-table th,.material-table td{text-align:left;padding:.4rem;border-bottom:1px solid var(--line)}.material-table th[scope=col]{font-weight:500;color:var(--sub)}.material-table td:last-child,.material-table td:nth-child(2){white-space:nowrap;font-variant-numeric:tabular-nums}.material-table small{display:block;color:var(--sub)}
     .devices{grid-template-columns:repeat(3,minmax(0,1fr))}.device{text-align:left}.device strong{display:block;font-size:1rem;color:var(--ink)}.device[aria-pressed=true]{border-color:var(--gold)}
     .network-heading{margin:1rem 0 .45rem}.network-list{display:flex;flex-wrap:wrap;gap:.45rem}.network-list button{font-size:.83rem}.network-list button[aria-pressed=true]{border-color:var(--gold)}
     .heat-legend{display:flex;align-items:center;gap:.32rem;font-size:.76rem;color:var(--sub)}.heat-legend span:not(.legend-text){width:1rem;height:.74rem;border-radius:.12rem}
@@ -47,7 +57,7 @@
     .log-table{width:100%;min-width:685px;border-collapse:collapse;font-size:.84rem}.log-table th,.log-table td{padding:.48rem .45rem;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}.log-table th{color:var(--sub);font-weight:500;white-space:nowrap}.log-table td{overflow-wrap:anywhere}.log-table td:nth-child(-n+3){white-space:nowrap}.log-table td:first-child{font-variant-numeric:tabular-nums}.log-table td small{display:block;color:var(--sub)}.log-table button{min-height:31px;font-size:.77rem;white-space:nowrap}
     .paging{justify-content:flex-end;margin-top:.68rem}.paging span{color:var(--sub);font-size:.8rem;align-self:center}#setup{scroll-margin-top:1rem}#setup summary{cursor:pointer;font-weight:650}#setup p{margin-top:.48rem}
     .station-links{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.55rem;margin:.65rem 0}.station-link{display:flex;align-items:center;justify-content:space-between;gap:.4rem;flex-wrap:wrap;background:var(--field);padding:.4rem .62rem;border:1px solid var(--line);border-radius:.3rem}.station-link button{min-height:33px;font-size:.79rem}
-    @media(max-width:850px){.split{grid-template-columns:1fr}.screen-frame{margin-inline:0}.bars{gap:.32rem}}
+    @media(max-width:850px){.split{grid-template-columns:1fr}.screen-frame{margin-inline:0}.bars{gap:.32rem}.session-item{grid-template-columns:minmax(0,1fr) auto}.session-breakdown{grid-row:2;grid-column:1/-1}}
     @media(max-width:520px){.metrics,.summary-pair{grid-template-columns:1fr 1fr}.devices,.station-links,.summary-pair{grid-template-columns:1fr}.device span{display:inline;margin-right:.55rem}.device strong{margin-bottom:.15rem}}
   </style>
 </head>
@@ -61,7 +71,7 @@
   </div></header>
   <main class="shell">
     <div class="intro">
-      <div><h1>会場端末のアクセス分析</h1><p>京都市立芸術大学の確認済みネットワークから利用したブラウザーを自動で検出します。時刻は日本時間です。</p></div>
+      <div><h1>会場端末のアクセス分析</h1><p>セッションごとに、資料と年表をどれくらい表示していたかを確認できます。時刻は日本時間です。</p></div>
       <a class="setup-link" id="setup-link" href="#setup">計測のしくみと端末設定</a>
     </div>
     <form id="filters" class="panel filters" aria-label="ログの絞り込み">
@@ -81,14 +91,23 @@
     </form>
     <div id="report-results" hidden>
       <section class="metrics" aria-label="利用状況">
-        <div class="metric"><span>検出したブラウザー・端末</span><strong id="stat-devices">0</strong></div>
         <div class="metric"><span>利用セッション</span><strong id="stat-sessions">0</strong></div>
-        <div class="metric"><span>画面閲覧</span><strong id="stat-views">0</strong></div>
+        <div class="metric"><span>平均滞在時間</span><strong id="stat-average">—</strong><span id="stat-measured"></span></div>
         <div class="metric"><span>資料を開いた回数</span><strong id="stat-works">0</strong></div>
-        <div class="metric"><span>クリック・タップ位置</span><strong id="stat-positions">0</strong></div>
+        <div class="metric"><span>資料詳細の合計時間</span><strong id="stat-detail">—</strong></div>
+        <div class="metric"><span>年表の合計時間</span><strong id="stat-timeline">—</strong></div>
+      </section>
+      <section class="panel" aria-labelledby="sessions-title">
+        <div class="panel-header">
+          <div><h2 id="sessions-title">セッション別の滞在時間</h2><p class="hint">絞り込みに合うセッション全体を集計します。各行から資料ごとの時間と詳しい操作を確認できます。</p></div>
+          <div class="session-legend" aria-label="滞在時間の内訳"><span><i class="time-dot time-detail"></i>資料詳細</span><span><i class="time-dot time-timeline"></i>年表</span><span><i class="time-dot time-other"></i>その他の画面</span></div>
+        </div>
+        <p class="hint" id="sessions-note">表示中の時間を集計します。5分間無操作でセッションを区切り、資料詳細を開いている時間は年表などの時間から分けています。</p>
+        <div id="session-list" class="session-list" style="margin-top:.7rem"></div>
+        <div class="paging"><span id="session-page"></span><button id="session-prev" type="button">前の12件</button><button id="session-next" type="button">次の12件</button></div>
       </section>
       <section class="panel" aria-labelledby="devices-title">
-        <div class="panel-header"><div><h2 id="devices-title">端末ごとの利用</h2><p class="hint">同じブラウザーのログをまとめて表示します。カードを選ぶとその端末に絞れます。セッションは5分間操作がないと区切ります。</p></div></div>
+          <div class="panel-header"><div><h2 id="devices-title">端末ごとの利用</h2><p class="hint" id="device-count"></p></div></div>
         <div id="devices" class="devices"></div>
         <p id="devices-limit" class="hint" hidden>番号付き端末と最近利用されたブラウザーを最大15件表示しています。</p>
         <h3 class="network-heading">接続元で絞り込み</h3>
@@ -123,13 +142,14 @@
           </section>
         </div>
       </div>
-      <section id="log" class="panel" aria-labelledby="log-title">
-        <div class="panel-header"><div><h2 id="log-title">操作ログ</h2><p id="log-order" class="hint">新しい順。「利用の流れ」で、同じセッションの画面移動と操作を時系列で確認できます。</p></div></div>
+      <details id="log" class="panel details-panel">
+        <summary>すべての操作ログを見る</summary>
+        <p class="hint">新しい順。「利用の流れ」で、同じセッションの画面移動と操作を時系列で確認できます。</p>
         <div class="overflow" tabindex="0" aria-label="操作ログの表"><table class="log-table">
           <thead><tr><th scope="col">日時</th><th scope="col">端末</th><th scope="col">画面</th><th scope="col">操作</th><th scope="col">詳細</th><th scope="col">セッション</th></tr></thead><tbody id="events"></tbody>
         </table></div>
         <div class="paging"><span id="page-label"></span><button id="prev" type="button">前の100件</button><button id="next" type="button">次の100件</button></div>
-      </section>
+      </details>
     </div>
     <details id="setup" class="panel">
       <summary>計測のしくみと端末設定</summary>
@@ -139,5 +159,28 @@
       <p class="hint">分析ログに保存する接続元は照合用のコードです。記録はビジター画面下部で停止できます。90日を過ぎたログは集計対象から外れ、次の送信時に削除します。</p>
     </details>
   </main>
+  <dialog id="session-dialog" class="session-dialog" aria-labelledby="session-title">
+    <div class="dialog-body">
+      <header class="dialog-head">
+        <div><h2 id="session-title">セッションの内訳</h2><p id="session-meta" class="hint"></p></div>
+        <form method="dialog"><button type="submit" autofocus>閉じる</button></form>
+      </header>
+      <p id="session-status" class="hint" role="status"></p>
+      <div id="session-breakdown" hidden><div id="dialog-bar"></div><dl id="dialog-times" class="dialog-times"></dl></div>
+      <section id="session-materials" hidden aria-labelledby="session-materials-title">
+        <h3 id="session-materials-title">閲覧した資料</h3>
+        <div class="overflow"><table class="material-table">
+          <thead><tr><th scope="col">資料</th><th scope="col">開いた回数</th><th scope="col">表示時間</th></tr></thead><tbody id="material-rows"></tbody>
+        </table></div>
+      </section>
+      <details id="session-log" class="details-panel" hidden>
+        <summary>このセッションの操作ログを見る</summary>
+        <div class="overflow" tabindex="0" aria-label="セッションの操作ログ"><table class="log-table">
+          <thead><tr><th scope="col">日時</th><th scope="col">端末</th><th scope="col">画面</th><th scope="col">操作</th><th scope="col">詳細</th></tr></thead><tbody id="session-events"></tbody>
+        </table></div>
+        <div class="paging"><span id="session-event-page"></span><button id="session-event-prev" type="button">前の100件</button><button id="session-event-next" type="button">次の100件</button></div>
+      </details>
+    </div>
+  </dialog>
 </body>
 </html>

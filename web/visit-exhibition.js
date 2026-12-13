@@ -42,8 +42,7 @@ function rebuildExhibit() {
     const lane = el("div", "", "gallery-row");
     lane.style.setProperty("--row-height", height + "px");
     for (const work of row) {
-      const card = tile(work, {showDate: true, showArtist: true, markExhibit: false,
-        trim: exhibitSettings.trim, onOpen: item => details(item, null, exhibitSettings.trim)});
+      const card = tile(work, {showDate: true, showArtist: true, markExhibit: false, trim: exhibitSettings.trim});
       card.style.width = Math.min(width, artworkRatio(work) * height) + "px";
       tiles.set(work.id, card);
       lane.append(card);
