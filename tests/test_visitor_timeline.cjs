@@ -199,7 +199,7 @@ test("chronology settings filter events and prioritize major or linked events in
 test("visitor settings support legacy saved records and agree with the API validator", () => {
   const server = readFileSync(path.join(__dirname, "..", "server", "api", "visit-settings.js"), "utf8");
   // The pure validation functions below need no database packages or credentials.
-  const definitions = server.slice(server.indexOf("const publicOrigin"), server.indexOf("export function visitSettingsAPI"))
+  const definitions = server.slice(server.indexOf("const timelineEventCategories"), server.indexOf("export function visitSettingsAPI"))
     .replace("export function", "function");
   const normalizeServer = vm.runInNewContext(definitions + "\nnormalizeVisitSettings");
   const normalizeBrowser = vm.runInNewContext(eventSettings + web("visit-config.js") + "\nnormalizeVisitSettings");

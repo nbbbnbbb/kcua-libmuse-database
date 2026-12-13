@@ -50,7 +50,7 @@ async function visitSettingsFetch(url, init = {}, ms = 3500) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), ms);
   try {
-    const response = await fetch(url, {...init, signal:controller.signal, credentials:"omit", redirect:"error"});
+    const response = await fetch(url, {...init, signal:controller.signal, credentials:init.credentials??"omit", redirect:"error"});
     const data = await response.json().catch(()=>null);
     if (!response.ok || !data) {
       const error = new Error(typeof data?.error === "string" ? data.error : "設定サービスに接続できませんでした。");
@@ -61,9 +61,9 @@ async function visitSettingsFetch(url, init = {}, ms = 3500) {
   } finally { clearTimeout(timeout); }
 }
 
-async function bundledVisitSettings() {
+async function bundledVisitSettings(url="./visit-config.json?v=4") {
   try {
-    const data=await visitSettingsFetch("./visit-config.json?v=4", {}, 2200);
+    const data=await visitSettingsFetch(url, {}, 2200);
     if (data.version===1) return normalizeVisitSettings(data.settings) || {...visitDefaultSettings};
   } catch { /* Offline/default path still works. */ }
   return {...visitDefaultSettings};
@@ -81,6 +81,11 @@ async function liveVisitSettings() {
 
 async function loadVisitSettings({preview=false}={}) {
   if(preview) {
+    try {
+      const linked=JSON.parse(new URLSearchParams(window.location.hash.slice(1)).get("settings"));
+      const settings=normalizeVisitSettings(linked);
+      if(settings)return settings;
+    } catch { /* Existing browser previews remain available. */ }
     try {
       const local=JSON.parse(localStorage.getItem(visitSettingsPreviewKey)||"null");
       if(local?.version===1) {

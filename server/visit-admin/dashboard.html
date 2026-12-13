@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow,noimageindex">
+  <title>ギャラリー・年表の表示設定｜画の時代、絵の呼吸</title>
+  <script src="https://nbbbnbbb.github.io/kcua-libmuse-database/chronology-settings.js?v=1" defer></script>
+  <script src="https://nbbbnbbb.github.io/kcua-libmuse-database/visit-config.js?v=admin-password-1" defer></script>
+  <script src="/visit-admin?view=script" defer></script>
+  <style>
+    :root{color-scheme:dark;--ground:#171714;--panel:#22221e;--ink:#f2eee4;--sub:#c2bbae;--line:#444039;--accent:#e7bc84}
+    *,*::before,*::after{box-sizing:border-box}
+    [hidden]{display:none!important}
+    body{margin:0;background:var(--ground);color:var(--ink);font-family:"Hiragino Kaku Gothic ProN","Yu Gothic",system-ui,sans-serif;line-height:1.6}
+    .shell{width:min(calc(100% - 30px),55rem);margin-inline:auto}
+    header{min-height:62px;display:flex;align-items:center;justify-content:space-between;gap:1rem;border-bottom:1px solid var(--line)}
+    .eyebrow{font-size:.77rem;letter-spacing:.15em;color:var(--accent)}
+    h1,h2,p{margin:0}
+    h1{font:500 clamp(1.9rem,5vw,3.2rem)/1.25 "Yu Mincho","Hiragino Mincho ProN",serif;letter-spacing:.04em;margin:.4rem 0}
+    .intro{padding-block:clamp(1rem,5vw,3rem) 1.2rem}
+    .intro p:not(.eyebrow),.hint{color:var(--sub);font-size:.85rem}
+    form{display:grid;gap:.9rem}
+    fieldset{padding:1rem;margin:0;border:1px solid var(--line);display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.85rem 1.3rem}
+    legend{padding:0 .45rem;color:var(--accent);font-weight:600}
+    #visit-timeline-settings{grid-template-columns:1fr}
+    .chronology-selects,.chronology-categories{display:flex;flex-wrap:wrap;gap:.5rem 1rem}
+    .chronology-selects label{display:grid;gap:.2rem;font-size:.85rem}
+    .chronology-categories{border:0;padding:0}
+    .chronology-categories legend{padding:0;margin-bottom:.3rem;font-size:.85rem}
+    .chronology-toggle{display:flex;align-items:center;gap:.45rem;min-height:36px;cursor:pointer}
+    .control{display:grid;gap:.2rem;font-size:.85rem}
+    .control-top{display:flex;justify-content:space-between;gap:.5rem;color:var(--ink)}
+    .control output{color:var(--accent);font-variant-numeric:tabular-nums}
+    input[type=range]{width:100%;height:30px;margin:0;accent-color:var(--accent)}
+    input[type=color]{width:5rem;height:44px;padding:.25rem;border:1px solid var(--line);background:var(--panel);cursor:pointer}
+    .toggle{min-height:44px;display:flex;gap:.55rem;align-items:center;font-size:.9rem;cursor:pointer}
+    input[type=checkbox]{width:1rem;height:1rem;accent-color:var(--accent)}
+    input,select,button{font:inherit;color:inherit}
+    button,select{border:1px solid var(--line);background:var(--panel);padding:.38rem .7rem;min-height:44px}
+    button{cursor:pointer}
+    button:disabled{cursor:default;opacity:.65}
+    .actions{display:flex;flex-wrap:wrap;gap:.45rem}
+    .primary{background:var(--accent);color:#251d15;border-color:var(--accent);font-weight:650}
+    .frame{border-block:1px solid var(--line);padding:1rem 0;margin:1.25rem 0 2rem}
+    .frame h2{font-size:1rem;margin-bottom:.25rem}
+    .frame .actions{margin-top:.65rem}
+    #publish-visit .actions{margin-top:0}
+    a{color:var(--muted,var(--sub));font-size:.85rem;text-underline-offset:.2em}
+    :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+    #visit-admin-status{color:var(--accent);min-height:1.5em;margin-top:.6rem;font-size:.84rem}
+    @media(max-width:520px){fieldset{grid-template-columns:1fr}}
+  </style>
+</head>
+<body>
+  <header class="shell"><p class="eyebrow">景聴園　画の時代、絵の呼吸</p><a href="https://nbbbnbbb.github.io/kcua-libmuse-database/visit.html">公開ギャラリー</a></header>
+  <main class="shell">
+    <section class="intro" aria-labelledby="admin-title">
+      <p class="eyebrow">GALLERY / SETTINGS</p>
+      <h1 id="admin-title">展示の見え方を調整</h1>
+      <p>ギャラリーの作品表示と、年表の表示間隔・出来事・出品作品の強調枠を設定します。</p>
+    </section>
+    <form id="visit-settings">
+      <fieldset>
+        <legend>ギャラリーの流れ</legend>
+        <label class="toggle"><input type="checkbox" name="motion" checked>自動で流す</label>
+        <label class="control">流れる方向
+          <select name="direction">
+            <option value="mixed">段ごとに変える</option><option value="alternating">左右交互</option>
+            <option value="left">左へ</option><option value="right">右へ</option>
+          </select>
+        </label>
+        <label class="control"><span class="control-top">速さ <output for="speed"></output></span><input type="range" name="speed" id="speed" min="4" max="36" value="18"></label>
+        <label class="control"><span class="control-top">段ごとの速さの差 <output for="variation"></output></span><input type="range" name="variation" id="variation" min="0" max="70" value="35"></label>
+      </fieldset>
+      <fieldset>
+        <legend>作品の見せ方</legend>
+        <label class="control"><span class="control-top">並びの密度 <output for="density"></output></span><input type="range" name="density" id="density" min="60" max="150" value="100"></label>
+        <label class="control"><span class="control-top">画像の間隔 <output for="gap"></output></span><input type="range" name="gap" id="gap" min="2" max="16" value="5"></label>
+        <label class="toggle"><input type="checkbox" name="trim" checked>画像の外側にある白い余白を軽く詰める</label>
+        <label class="toggle"><input type="checkbox" name="hover" checked>ポインターやキーボードで選ぶと拡大する</label>
+        <label class="control"><span class="control-top">選んだ作品の拡大率 <output for="zoom"></output></span><input type="range" name="zoom" id="zoom" min="100" max="135" value="112"></label>
+      </fieldset>
+      <fieldset>
+        <legend>文字の大きさ</legend>
+        <label class="control"><span class="control-top">固定ヘッダー <output for="headerTextScale"></output></span><input type="range" name="headerTextScale" id="headerTextScale" min="75" max="150" step="1" value="115"></label>
+        <label class="control"><span class="control-top">年表の資料タイトル <output for="timelineTitleScale"></output></span><input type="range" name="timelineTitleScale" id="timelineTitleScale" min="75" max="150" step="1" value="120"></label>
+        <label class="control"><span class="control-top">年表の資料情報 <output for="timelineInfoScale"></output></span><input type="range" name="timelineInfoScale" id="timelineInfoScale" min="75" max="150" step="1" value="120"></label>
+        <label class="control"><span class="control-top">年表の年代見出し・目盛 <output for="timelineYearScale"></output></span><input type="range" name="timelineYearScale" id="timelineYearScale" min="75" max="150" step="1" value="90"></label>
+      </fieldset>
+      <fieldset id="visit-timeline-settings">
+        <legend>年表の表示</legend>
+        <label class="control">表示間隔
+          <select name="timelineStep"><option value="1">1年</option><option value="5" selected>5年</option><option value="10">10年</option><option value="50">50年</option></select>
+        </label>
+        <div id="visit-timeline-fields"></div>
+        <p class="hint">表示するカテゴリと重要度を選びます。各年代で件数を超えた出来事は「ほかの出来事」から開けます。</p>
+        <label class="control">出品作品の強調枠の色
+          <input type="color" name="timelineExhibitBorderColor" value="#e7bc84">
+        </label>
+        <div class="control">
+          <div class="control-top"><label for="timelineExhibitBorderWidth">出品作品の強調枠の太さ</label><output for="timelineExhibitBorderWidth"></output></div>
+          <input type="range" name="timelineExhibitBorderWidth" id="timelineExhibitBorderWidth" min="1" max="10" value="2">
+        </div>
+      </fieldset>
+      <div class="actions">
+        <button type="submit" class="primary">ギャラリーをプレビュー ↗</button>
+        <button type="submit" value="timeline">年表をプレビュー ↗</button>
+        <button type="button" id="download-settings">設定をJSONで書き出す</button>
+        <button type="button" id="reset-settings">初期値に戻す</button>
+      </div>
+    </form>
+    <section class="frame" aria-labelledby="publish-title">
+      <h2 id="publish-title">公開版に適用</h2>
+      <p class="hint" id="publish-hint">公開設定の保存先を確認しています…</p>
+      <form id="publish-visit" hidden>
+        <div class="actions">
+          <button type="submit" class="primary" id="publish-settings">公開版に反映</button>
+          <button type="submit" form="visit-admin-logout">ログアウト</button>
+        </div>
+      </form>
+      <form id="visit-admin-logout" method="post" action="/visit-admin?view=logout" hidden></form>
+      <p id="visit-admin-status" role="status" aria-live="polite"></p>
+    </section>
+  </main>
+</body>
+</html>

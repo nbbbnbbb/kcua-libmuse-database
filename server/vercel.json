@@ -3,6 +3,12 @@
   "framework": null,
   "outputDirectory": "public",
   "regions": ["sin1"],
+  "functions": {
+    "api/visit-admin.js": { "includeFiles": "visit-admin/**" }
+  },
+  "rewrites": [
+    { "source": "/visit-admin", "destination": "/api/visit-admin" }
+  ],
   "headers": [
     {
       "source": "/(.*)",
