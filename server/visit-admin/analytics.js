@@ -8,7 +8,7 @@
   const actions = {view: "画面閲覧", work: "資料を開く", close: "資料を閉じる", nav: "画面切替",
     kind: "資料種別の切替", tag: "タグで絞り込み", search: "検索の実行", images: "画像あり条件",
     reset: "絞り込みを解除", year: "年表の年代移動", history: "年表の出来事", control: "表示・その他の操作",
-    scroll: "スクロール", tap: "位置のみのクリック・タップ"};
+    scroll: "スクロール", tap: "位置のみのクリック・タップ", detect: "ブラウザーの自動検出"};
   const controls = {finder: "検索欄", tags: "タグ一覧", more: "さらに見る", motion: "ギャラリーの流れ", fullscreen: "全画面の切替",
     retry: "読み込み直す", "carousel-prev": "作品列を左へ", "carousel-next": "作品列を右へ", imageless: "画像のない資料",
     range: "制作年代に幅のある作品", "history-more": "ほかの出来事", museum: "資料館サイトを開く",
@@ -23,6 +23,9 @@
   const fromToday = days => new Date(Date.parse(`${today()}T00:00:00Z`) - days * day).toISOString().slice(0, 10);
   const advanced = new URLSearchParams();
   let cursors = [null], currentRequest, nextCursor, result = null;
+  const browserLabel = device => `ブラウザー ${device.slice(0, 8).toUpperCase()}`;
+  const networkLabel = network => `接続元 ${network.slice(0, 8).toUpperCase()}`;
+  const deviceLabel = item => item.station ? `端末${item.station}` : item.device ? browserLabel(item.device) : "端末不明";
 
   function el(tag, content, className) {
     const node = document.createElement(tag);
@@ -57,6 +60,8 @@
     const host = $("active-filters");
     const values = [];
     if (advanced.has("session")) values.push(["session", "同じ利用セッション"]);
+    if (advanced.has("device")) values.push(["device", browserLabel(advanced.get("device"))]);
+    if (advanced.has("network")) values.push(["network", networkLabel(advanced.get("network"))]);
     if (advanced.has("slot")) {
       const [weekday, hour] = advanced.get("slot").split(":").map(Number);
       values.push(["slot", `${weekdays[weekday - 1]}曜日 ${hour}時台`]);
@@ -196,19 +201,34 @@
       "この画面・向き・表示状態の記録はありません。";
   }
 
-  function renderDevices(devices) {
-    const byStation = new Map(devices.map(item => [item.station, item]));
-    $("devices").replaceChildren(...[1, 2, 3].map(station => {
-      const current = fields.station.value === String(station);
-      const item = byStation.get(station);
-      const card = button(undefined, () => { fields.station.value = current ? "" : station; refresh(); }, "device");
+  function filterDevice(item, toggle = false) {
+    const selected = item.station ? fields.station.value === String(item.station) : advanced.get("device") === item.device;
+    fields.station.value = item.station && !(toggle && selected) ? String(item.station) : "";
+    setFilter("device", toggle && selected ? null : item.device);
+  }
+
+  function renderDevices(devices, total) {
+    const cards = devices.map(item => {
+      const current = item.station ? fields.station.value === String(item.station) : advanced.get("device") === item.device;
+      const card = button(undefined, () => { advanced.delete("session"); filterDevice(item, true); }, "device");
       card.setAttribute("aria-pressed", String(current));
-      card.append(el("strong", `端末${station}`));
-      if (fields.station.value && !current) card.append(el("span", "絞り込み対象外"));
-      else card.append(el("span", `${count(item?.sessions)}セッション · ${count(item?.operations)}件の閲覧・操作`),
-        el("span", item ? `最終記録 ${formatTime(item.latest)}` : "この期間・条件の記録なし"));
+      card.append(el("strong", deviceLabel(item)), el("span", `${count(item.sessions)}セッション · ${count(item.operations)}件の閲覧・操作`),
+        el("span", `期間内の最初 ${formatTime(item.first)}`), el("span", `最終記録 ${formatTime(item.latest)}`));
       return card;
-    }));
+    });
+    $("devices").replaceChildren(...(cards.length ? cards : [el("p", "条件に合う端末の記録はありません。", "empty")]));
+    $("devices-limit").hidden = total <= devices.length;
+  }
+
+  function renderNetworks(networks) {
+    const choices = networks.map(item => {
+      const active = advanced.get("network") === item.network;
+      const choice = button(`${networkLabel(item.network)} · ${count(item.devices)}台`, () => setFilter("network", active ? null : item.network));
+      choice.setAttribute("aria-pressed", String(active));
+      choice.title = `最終記録 ${formatTime(item.latest)}`;
+      return choice;
+    });
+    $("networks").replaceChildren(...(choices.length ? choices : [el("p", "条件に合う接続元の記録はありません。", "empty")]));
   }
 
   function renderBars(id, rows, name, sublabel, action, empty) {
@@ -262,7 +282,9 @@
       const time = el("time", formatTime(item.at));
       time.dateTime = item.at;
       row.insertCell().append(time);
-      row.insertCell().textContent = `端末${item.station}`;
+      const sourceDevice = row.insertCell();
+      sourceDevice.append(button(deviceLabel(item), () => { advanced.delete("session"); filterDevice(item, true); }));
+      if (item.network) sourceDevice.append(el("small", networkLabel(item.network)));
       row.insertCell().textContent = pageNames[item.page];
       row.insertCell().textContent = actions[item.kind];
       const detail = row.insertCell();
@@ -278,7 +300,9 @@
       const session = row.insertCell();
       if (!advanced.has("session")) session.append(button("利用の流れ", () => {
         fields.kind.value = fields.work.value = fields.page.value = "";
-        fields.station.value = String(item.station);
+        fields.station.value = item.station ? String(item.station) : "";
+        advanced.delete("device");
+        advanced.delete("network");
         advanced.delete("slot");
         advanced.delete("position");
         setFilter("session", item.session);
@@ -303,8 +327,9 @@
   }
 
   function render(data) {
-    for (const key of ["sessions", "views", "works", "positions"]) $(`stat-${key}`).textContent = count(data.totals[key]);
-    renderDevices(data.devices);
+    for (const key of ["devices", "sessions", "views", "works", "positions"]) $(`stat-${key}`).textContent = count(data.totals[key]);
+    renderDevices(data.devices, data.totals.devices);
+    renderNetworks(data.networks);
     renderHours(data.hours);
     renderGrid(data.grid);
     renderBars("works", data.works, row => row.title, row => row.work, row => {
@@ -345,7 +370,7 @@
     $("setup-status").textContent = "登録リンクを読み込んでいます…";
     try {
       const data = await read("view=stations", AbortSignal.timeout(12000));
-      const rows = [...data.stations.map(station => [`端末${station.id}`, station.url]), ["登録解除", data.removeURL]];
+      const rows = [...data.stations.map(station => [`端末${station.id}`, station.url]), ["記録停止", data.removeURL]];
       $("station-links").replaceChildren(...rows.map(([label, url]) => {
         const cell = el("div", undefined, "station-link");
         const title = `${label}のリンク`;
@@ -372,7 +397,10 @@
   form.addEventListener("submit", event => { event.preventDefault(); refresh(); });
   for (const control of [fields.station, fields.page, fields.kind]) control.addEventListener("change", () => {
     if (control === fields.page) advanced.delete("position");
-    if (control === fields.station) advanced.delete("session");
+    if (control === fields.station) {
+      advanced.delete("session");
+      advanced.delete("device");
+    }
     refresh();
   });
   for (const id of ["map-page", "map-layout", "map-layer"]) $(id).addEventListener("change", () => setFilter("position", null));
