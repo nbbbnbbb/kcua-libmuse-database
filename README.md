@@ -55,7 +55,7 @@
 
 記録は登録後の会場端末に限ります。通常の公開ページを開いただけのブラウザー、表示設定のプレビュー、放置時の自動再読み込みは集計しません。検索の実行は記録し、検索欄に入力した文章やIPアドレスは分析ログに保存しません。接続が途切れたときは未送信の最近800件までを同じブラウザーに保持して再送します。90日を過ぎたログは集計対象から外れ、次の送信時に削除されます。
 
-初回は Vercel にリンクした `server` で `npx vercel env run -e production -- node init-visit-analytics.js` を実行して Neon に記録テーブルを作り、`npx vercel deploy --prod` で API と管理画面を配信します。ビジター画面は GitHub Pages のデプロイで配信します。
+初回は Vercel にリンクした `server` で `npx vercel env run -e production -- node init-visit-analytics.js` を実行して Neon に記録テーブルを作ります。API と管理画面は下記の Vercel デプロイ手順で配信します。ビジター画面は GitHub Pages のデプロイで配信します。
 
 ## 作品の関係を調べる
 
@@ -146,7 +146,15 @@ Vercelにリンクした `server` フォルダーで初回に `npm ci` を実行
 
     npx vercel env run -e production -- node init-shared-lists.js
 
-APIを変更した場合は同じフォルダーから `npx vercel deploy --prod` を実行します。共有リストの書き込みを受け付ける画面のオリジンは既定で `https://nbbbnbbb.github.io` です。別のオリジンで公開する場合は、Vercel の環境変数 `SHARED_LIST_ORIGIN` に設定します。GitHub Pages の Actions 変数 `CATALOG_API_URL` には Vercel の公開 HTTPS URL を `/api/catalog` まで指定します。画面の変更は `main` にマージすると Pages に反映されます。
+API を変更した場合は、コミット済みのサーバーファイルから本番へデプロイします。Vercel が Root Directory に `server` を指定しているため、`server/` を含む親フォルダーをデプロイ元にします。PowerShell では、リポジトリのルートで次のように実行できます。
+
+    $deploy = Join-Path $env:TEMP ("kcua-vercel-" + [guid]::NewGuid())
+    New-Item -ItemType Directory -Path $deploy
+    git archive --format=zip --output="$deploy/server.zip" HEAD server
+    Expand-Archive -LiteralPath "$deploy/server.zip" -DestinationPath "$deploy/source"
+    npx vercel deploy --cwd "$deploy/source" --project kcua-libmuse-catalog --scope nbbb02-4969 --prod
+
+共有リストの書き込みを受け付ける画面のオリジンは既定で `https://nbbbnbbb.github.io` です。別のオリジンで公開する場合は、Vercel の環境変数 `SHARED_LIST_ORIGIN` に設定します。GitHub Pages の Actions 変数 `CATALOG_API_URL` には Vercel の公開 HTTPS URL を `/api/catalog` まで指定します。画面の変更は `main` にマージすると Pages に反映されます。
 
 ## 展示設計
 
