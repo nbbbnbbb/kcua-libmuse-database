@@ -14,5 +14,15 @@ await sql.transaction([
     cell jsonb
   )`,
   sql`CREATE INDEX IF NOT EXISTS visit_analytics_time_idx ON visit_analytics_events (occurred_at DESC, id DESC)`,
+  sql`ALTER TABLE visit_analytics_events
+    ALTER COLUMN station DROP NOT NULL,
+    ADD COLUMN IF NOT EXISTS device_id uuid,
+    ADD COLUMN IF NOT EXISTS network_id text`,
+  sql`CREATE TABLE IF NOT EXISTS visit_analytics_ingest_limit (
+    network_id text NOT NULL,
+    minute bigint NOT NULL,
+    events integer NOT NULL,
+    PRIMARY KEY (minute, network_id)
+  )`,
 ]);
 console.log("visit_analytics_events is ready.");

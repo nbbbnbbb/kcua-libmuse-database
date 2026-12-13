@@ -26,9 +26,10 @@
     .fields label,.map-controls label{display:grid;gap:.22rem;font-size:.8rem;color:var(--sub)}.fields input,.fields select,.map-controls select{font-size:.88rem;color:var(--ink);max-width:100%}
     .quick-dates button,.active-filters button{font-size:.8rem;min-height:32px}.active-filters button{border-color:#806d51;color:var(--gold)}
     #report-status{min-height:1.3em;color:var(--sub);font-size:.84rem}#report-status[data-error]{color:#ffbb9b}#report-results{display:grid;gap:1rem}
-    .metrics,.devices{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.6rem}.metric,.device{min-width:0;background:var(--field);border:1px solid var(--line);border-radius:.35rem;padding:.7rem .85rem}
+    .metrics,.devices{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:.6rem}.metric,.device{min-width:0;background:var(--field);border:1px solid var(--line);border-radius:.35rem;padding:.7rem .85rem}
     .metric span,.device span{display:block;color:var(--sub);font-size:.83rem}.metric strong{font-size:clamp(1.45rem,4vw,2.5rem);font-weight:550;line-height:1.15;font-variant-numeric:tabular-nums;color:var(--gold)}
     .devices{grid-template-columns:repeat(3,minmax(0,1fr))}.device{text-align:left}.device strong{display:block;font-size:1rem;color:var(--ink)}.device[aria-pressed=true]{border-color:var(--gold)}
+    .network-heading{margin:1rem 0 .45rem}.network-list{display:flex;flex-wrap:wrap;gap:.45rem}.network-list button{font-size:.83rem}.network-list button[aria-pressed=true]{border-color:var(--gold)}
     .heat-legend{display:flex;align-items:center;gap:.32rem;font-size:.76rem;color:var(--sub)}.heat-legend span:not(.legend-text){width:1rem;height:.74rem;border-radius:.12rem}
     .level0{background:var(--heat0)}.level1{background:var(--heat1)}.level2{background:var(--heat2)}.level3{background:var(--heat3)}.level4{background:var(--heat4)}
     .overflow{overflow-x:auto}.hour-map{width:100%;min-width:660px;border-collapse:separate;border-spacing:3px;table-layout:fixed;text-align:center;font-size:.73rem;color:var(--sub)}
@@ -60,8 +61,8 @@
   </div></header>
   <main class="shell">
     <div class="intro">
-      <div><h1>会場端末のアクセス分析</h1><p>3台の端末で、いつ、どの画面や資料が利用されたかを確認できます。時刻は日本時間です。</p></div>
-      <a class="setup-link" id="setup-link" href="#setup">会場の端末を登録する</a>
+      <div><h1>会場端末のアクセス分析</h1><p>京都市立芸術大学の確認済みネットワークから利用したブラウザーを自動で検出します。時刻は日本時間です。</p></div>
+      <a class="setup-link" id="setup-link" href="#setup">計測のしくみと端末設定</a>
     </div>
     <form id="filters" class="panel filters" aria-label="ログの絞り込み">
       <div class="quick-dates" aria-label="期間を選ぶ">
@@ -69,7 +70,7 @@
       </div>
       <div class="fields">
         <div class="date-group"><label>開始日<input name="start" type="date" required></label><label>終了日<input name="end" type="date" required></label></div>
-        <label>端末<select name="station"><option value="">全端末</option><option value="1">端末1</option><option value="2">端末2</option><option value="3">端末3</option></select></label>
+        <label>端末<select name="station"><option value="">全端末</option><option value="auto">自動検出のみ</option><option value="1">端末1</option><option value="2">端末2</option><option value="3">端末3</option></select></label>
         <label>画面<select name="page"><option value="">全画面</option><option value="timeline">年表で見る</option><option value="gallery">絵を見る</option><option value="exhibition">第1期の出品作品</option></select></label>
         <label>操作<select name="kind"><option value="">すべての記録</option></select></label>
         <label>資料番号<input name="work" inputmode="numeric" pattern="[0-9]{1,20}" maxlength="20" size="14" placeholder="資料番号を入力"></label>
@@ -80,14 +81,19 @@
     </form>
     <div id="report-results" hidden>
       <section class="metrics" aria-label="利用状況">
+        <div class="metric"><span>検出したブラウザー・端末</span><strong id="stat-devices">0</strong></div>
         <div class="metric"><span>利用セッション</span><strong id="stat-sessions">0</strong></div>
         <div class="metric"><span>画面閲覧</span><strong id="stat-views">0</strong></div>
         <div class="metric"><span>資料を開いた回数</span><strong id="stat-works">0</strong></div>
         <div class="metric"><span>クリック・タップ位置</span><strong id="stat-positions">0</strong></div>
       </section>
       <section class="panel" aria-labelledby="devices-title">
-        <div class="panel-header"><div><h2 id="devices-title">端末ごとの利用</h2><p class="hint">セッションは5分間操作がないと区切ります。カードを選ぶとその端末に絞れます。</p></div></div>
+        <div class="panel-header"><div><h2 id="devices-title">端末ごとの利用</h2><p class="hint">同じブラウザーのログをまとめて表示します。カードを選ぶとその端末に絞れます。セッションは5分間操作がないと区切ります。</p></div></div>
         <div id="devices" class="devices"></div>
+        <p id="devices-limit" class="hint" hidden>番号付き端末と最近利用されたブラウザーを最大15件表示しています。</p>
+        <h3 class="network-heading">接続元で絞り込み</h3>
+        <p class="hint">同じ公開接続元から見えたブラウザーをまとめます。会場のWi‑Fiを探す手がかりになります。</p>
+        <div id="networks" class="network-list"></div>
       </section>
       <section class="panel" aria-labelledby="hour-title">
         <div class="panel-header"><div><h2 id="hour-title">曜日・時間帯のヒートマップ</h2><p class="hint">画面閲覧や資料を開いた回数などを集計します。色のついたマスを選ぶと、その曜日・時間帯に絞れます。</p></div>
@@ -126,11 +132,11 @@
       </section>
     </div>
     <details id="setup" class="panel">
-      <summary>会場端末の登録と解除</summary>
-      <p class="hint">会場で使うブラウザーに、端末ごとに異なる登録リンクを一度開いてください。登録はそのブラウザーに保存されます。登録リンクは会場の設置担当者だけで共有してください。</p>
+      <summary>計測のしくみと端末設定</summary>
+      <p class="hint">大学の対象ネットワークで開くと自動で検出されます。同じ端末でも、別のブラウザーやサイトデータを消した後は別のIDになります。固定の端末番号を付けたい場合は、設置担当者が番号付きリンクを会場のブラウザーで開いてください。</p>
       <div id="station-links" class="station-links"></div>
       <p class="hint" id="setup-status" role="status"></p>
-      <p class="hint">登録を解除するときは、その端末のブラウザーで登録解除リンクを開きます。IPアドレスや入力した検索文は分析ログに保存しません。90日を過ぎたログは集計対象から外れ、端末からの次の送信時に削除します。</p>
+      <p class="hint">分析ログに保存する接続元は照合用のコードです。記録はビジター画面下部で停止できます。90日を過ぎたログは集計対象から外れ、次の送信時に削除します。</p>
     </details>
   </main>
 </body>
