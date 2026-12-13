@@ -81,7 +81,7 @@
   async function read(params, signal) {
     const response = await fetch(`/visit-admin?${params}`, {credentials: "same-origin", signal});
     if (response.status === 401) {
-      location.assign("/visit-admin");
+      location.assign("/visit-admin?view=analytics");
       throw Error("再ログインしてください。");
     }
     const data = await response.json();

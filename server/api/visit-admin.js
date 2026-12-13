@@ -5,6 +5,7 @@ import {saveVisitSettings} from "./visit-settings.js";
 import {normalizeVisitReport, readVisitReport, visitStationLinks} from "../visit-analytics.js";
 
 const adminPath = "/visit-admin";
+const analyticsPath = `${adminPath}?view=analytics`;
 const cookieName = "__Host-kcua-visit-admin";
 const sessionSeconds = 8 * 60 * 60;
 const loginWindowSeconds = 15 * 60;
@@ -22,7 +23,7 @@ function textResponse(text, contentType, status=200, extraHeaders={}) {
   return new Response(text,{status,headers:{...securityHeaders,"Content-Type":`${contentType}; charset=utf-8`,...extraHeaders}});
 }
 
-function loginPage(message="", status=401, headers={}) {
+function loginPage(message="", status=401, headers={}, destination=adminPath) {
   return textResponse(`<!doctype html>
 <html lang="ja">
 <meta charset="utf-8">
@@ -39,7 +40,7 @@ function loginPage(message="", status=401, headers={}) {
 <main>
   <h1>ビジター管理画面</h1>
   ${message ? `<p role="alert">${message}</p>` : ""}
-  <form method="post" action="${adminPath}">
+  <form method="post" action="${destination}">
     <label for="password">パスワード</label>
     <input id="password" name="password" type="password" inputmode="numeric" autocomplete="current-password" maxlength="128" required>
     <button type="submit">ログイン</button>
@@ -52,8 +53,8 @@ function readDashboardFile(name) {
   return readFileSync(new URL(`../visit-admin/${name}`, import.meta.url),"utf8");
 }
 
-function redirectToAdmin(cookie) {
-  return new Response(null,{status:303,headers:{...securityHeaders,Location:adminPath,
+function redirectToAdmin(cookie, destination=adminPath) {
+  return new Response(null,{status:303,headers:{...securityHeaders,Location:destination,
     "Set-Cookie":`${cookieName}=${cookie}; Path=/; Secure; HttpOnly; SameSite=Lax${cookie ? "" : "; Max-Age=0"}`}});
 }
 
@@ -78,15 +79,16 @@ export function visitAdminAPI(connect=neon, env=process.env, readAsset=readDashb
   return {async fetch(request) {
     const url=new URL(request.url);
     const view=url.searchParams.get("view");
+    const destination=view==="analytics" ? analyticsPath : adminPath;
+    const login=(message, status, headers)=>loginPage(message, status, headers, destination);
     const fail=(status,error)=>Response.json({error},{status,headers:securityHeaders});
     const signedIn=validSession(request);
     if(request.method==="GET"){
-      if(!view){
-        if(!configured)return loginPage("管理画面を利用できません。",503);
-        return signedIn ? textResponse(readAsset("dashboard.html"),"text/html") : loginPage();
+      if(!view||view==="analytics"){
+        if(!configured)return login("管理画面を利用できません。",503);
+        return signedIn ? textResponse(readAsset(view==="analytics" ? "analytics.html" : "dashboard.html"),"text/html") : login();
       }
       if(view==="script"&&signedIn)return textResponse(readAsset("dashboard.js"),"text/javascript");
-      if(signedIn&&view==="analytics")return textResponse(readAsset("analytics.html"),"text/html");
       if(signedIn&&view==="analytics-script")return textResponse(readAsset("analytics.js"),"text/javascript");
       if(signedIn&&view==="stations")return Response.json(visitStationLinks(secret),{headers:securityHeaders});
       if(signedIn&&view==="report"){
@@ -108,12 +110,12 @@ export function visitAdminAPI(connect=neon, env=process.env, readAsset=readDashb
     }
     if(request.method!=="POST")return fail(405,"未対応の操作です。");
     if(view==="logout")return redirectToAdmin("");
-    if(view)return fail(404,"未対応の操作です。");
-    if(!configured)return loginPage("管理画面を利用できません。",503);
-    if(request.headers.get("content-type")?.split(";")[0]!=="application/x-www-form-urlencoded")return loginPage("入力形式を確認してください。",415);
-    if(Number(request.headers.get("content-length"))>1024)return loginPage("入力内容が長すぎます。",413);
+    if(view&&view!=="analytics")return fail(404,"未対応の操作です。");
+    if(!configured)return login("管理画面を利用できません。",503);
+    if(request.headers.get("content-type")?.split(";")[0]!=="application/x-www-form-urlencoded")return login("入力形式を確認してください。",415);
+    if(Number(request.headers.get("content-length"))>1024)return login("入力内容が長すぎます。",413);
     const body=await request.text();
-    if(body.length>1024)return loginPage("入力内容が長すぎます。",413);
+    if(body.length>1024)return login("入力内容が長すぎます。",413);
     const supplied=new URLSearchParams(body).get("password")??"";
     const windowId=Math.floor(nowSeconds()/loginWindowSeconds);
     try {
@@ -124,16 +126,16 @@ export function visitAdminAPI(connect=neon, env=process.env, readAsset=readDashb
           attempts = CASE WHEN visit_admin_login_limit.window_id < EXCLUDED.window_id THEN 1 ELSE visit_admin_login_limit.attempts + 1 END
         WHERE visit_admin_login_limit.window_id < EXCLUDED.window_id OR visit_admin_login_limit.attempts < ${loginAttempts}
         RETURNING id`;
-      if(!attempt)return loginPage("ログインの試行回数が上限に達しました。時間をおいて再度お試しください。",429,
+      if(!attempt)return login("ログインの試行回数が上限に達しました。時間をおいて再度お試しください。",429,
         {"Retry-After":String(Math.max(1,(windowId+1)*loginWindowSeconds-nowSeconds()))});
     } catch(error){
       console.error("Visit admin login unavailable",error?.code??error?.name);
-      return loginPage("管理画面を利用できません。",503);
+      return login("管理画面を利用できません。",503);
     }
     if(!timingSafeEqual(sign("visit-admin-password-v1",supplied),sign("visit-admin-password-v1",password)))
-      return loginPage("パスワードが違います。");
+      return login("パスワードが違います。");
     const expires=String(nowSeconds()+sessionSeconds);
-    return redirectToAdmin(`${expires}.${signSession(expires).toString("base64url")}`);
+    return redirectToAdmin(`${expires}.${signSession(expires).toString("base64url")}`,destination);
   }};
 }
 

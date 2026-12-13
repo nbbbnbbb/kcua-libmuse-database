@@ -108,7 +108,13 @@ test("password attempts are limited across callers and recover after the login w
 
 test("analytics reports, assets and registration links require the existing admin session", async () => {
   const {api}=fixture();
-  const cookie=(await login(api,password)).headers.get("set-cookie").split(";")[0];
+  const analytics=`${admin}?view=analytics`;
+  const prompt=await api.fetch(new Request(analytics));
+  assert.match(await prompt.text(), /action="\/visit-admin\?view=analytics"/);
+  const signedIn=await api.fetch(new Request(analytics,{method:"POST",headers:{Origin:origin},body:new URLSearchParams({password})}));
+  assert.equal(signedIn.status,303);
+  assert.equal(signedIn.headers.get("location"),"/visit-admin?view=analytics");
+  const cookie=signedIn.headers.get("set-cookie").split(";")[0];
   for (const view of ["analytics", "analytics-script", "stations", "report"]) {
     const url=`${admin}?view=${view}`;
     assert.equal((await api.fetch(new Request(url))).status,401);
