@@ -163,7 +163,11 @@ function tile(work,{clone=false,trim=true,showDate=false,showArtist=false,markEx
   }
   if(featured)button.append(el("span","第1期出品","phase-one-badge"));
   button.append(media,info);
-  button.addEventListener("click",()=>onOpen(work));
+  button.addEventListener("click",event=>{
+    onOpen(work);
+    const tracker=globalThis.VisitAnalytics;
+    if(tracker)tracker.track("work", {work:work.id, title:work.title.replace(/\s+/g," ").slice(0,160), period:tracker.readPeriod(button)}, event);
+  });
   return button;
 }
 function details(work,relatedLink,trim=true){

@@ -12,8 +12,9 @@
   <script src="./chronology-settings.js?v=1" defer></script>
   <script src="./visit-config.js?v=admin-password-1" defer></script>
   <script src="./artwork-crop.js?v=1" defer></script>
-  <script src="./visit-shared.js?v=browsing-1" defer></script>
-  <script src="./visit-filters.js?v=browsing-1" defer></script>
+  <script src="./visit-analytics.js?v=1" defer></script>
+  <script src="./visit-shared.js?v=analytics-1" defer></script>
+  <script src="./visit-filters.js?v=analytics-1" defer></script>
   <script src="./visit.js?v=browsing-1" defer></script>
   <script src="./visit-idle-reload.js?v=3" defer></script>
 </head>
@@ -46,12 +47,12 @@
       </figure>
     </section>
     <nav class="gallery-controls" aria-label="ギャラリーの表示">
-      <div class="gallery-actions"><button type="button" id="full-screen" hidden>全画面</button><button type="button" id="motion" aria-pressed="false" hidden>流れを止める</button></div>
+      <div class="gallery-actions"><button type="button" id="full-screen" data-visit-control="fullscreen" hidden>全画面</button><button type="button" id="motion" data-visit-control="motion" aria-pressed="false" hidden>流れを止める</button></div>
     </nav>
     <p id="status" class="result-status" role="status" aria-live="polite">資料を読み込んでいます…</p>
-    <button type="button" id="retry" hidden>読み込み直す</button>
+    <button type="button" id="retry" data-visit-control="retry" hidden>読み込み直す</button>
     <div id="results" class="results" aria-label="作品ギャラリー"></div>
-    <button type="button" id="more" class="more" hidden>さらに見る <span aria-hidden="true">↓</span></button>
+    <button type="button" id="more" class="more" data-visit-control="more" hidden>さらに見る <span aria-hidden="true">↓</span></button>
   </main>
   <footer class="shell footer">
     <p>画像・作品情報：<a href="https://libmuse.kcua.ac.jp/muse/">京都市立芸術大学芸術資料館</a></p>

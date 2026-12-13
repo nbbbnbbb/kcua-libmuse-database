@@ -1,0 +1,193 @@
+import {createHmac, timingSafeEqual} from "node:crypto";
+
+export const pages = ["timeline", "gallery", "exhibition"];
+export const stations = [1, 2, 3];
+export const kinds = ["view", "work", "close", "nav", "kind", "tag", "search", "images", "reset", "year", "history", "control", "scroll", "tap"];
+const controls = ["finder", "tags", "more", "motion", "fullscreen", "retry", "carousel-prev", "carousel-next",
+  "imageless", "range", "history-more", "museum", "exhibit-info", "history-source"];
+const categories = ["すべて", "卒業制作", "絵手本・模本", "第1期の絵手本・模本", "その他"];
+const layouts = ["portrait", "landscape"];
+const layers = ["page", "detail"];
+const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
+const accession = /^\d{1,20}$/;
+const datePattern = /^\d{4}-\d{2}-\d{2}$/;
+const dayMs = 86400000;
+export const retentionDays = 90;
+export const batchLimit = 40;
+export const maxPayload = 32768;
+export const visitSiteOrigin = "https://nbbbnbbb.github.io";
+
+function stationToken(station, secret) {
+  return `${station}.${createHmac("sha256", secret).update(`visit-analytics-station-v1:${station}`).digest("base64url")}`;
+}
+
+export function visitStationLinks(secret) {
+  const entry = `${visitSiteOrigin}/kcua-libmuse-database/visit-timeline.html`;
+  return {stations: stations.map(id => ({id, url: `${entry}#year=1915&images=0&station=${stationToken(id, secret)}`})),
+    removeURL: `${entry}#station=off`};
+}
+
+export function verifyStation(token, secret) {
+  if (typeof secret !== "string" || !/^[\x21-\x7e]{32,256}$/.test(secret) ||
+      typeof token !== "string" || !/^[1-3]\.[A-Za-z0-9_-]{43}$/.test(token)) return null;
+  const station = Number(token[0]);
+  return timingSafeEqual(Buffer.from(token), Buffer.from(stationToken(station, secret))) ? station : null;
+}
+
+function plainText(value, length) {
+  return typeof value === "string" && value.length <= length && !/[\p{Cc}\p{Cs}]/u.test(value) ? value : null;
+}
+
+function yearValue(year) {
+  return year === "undated" || (Number.isInteger(year) && year >= 1 && year <= 9999);
+}
+
+function normalizeDetails(kind, details) {
+  const {work, title, period, value, selected, direction, distance, seconds, area} = details ?? {};
+  switch (kind) {
+    case "work": {
+      const name = plainText(title, 160);
+      return typeof work === "string" && accession.test(work) && name ? {work, title: name, ...(yearValue(period) ? {period} : {})} : null;
+    }
+    case "close":
+      return typeof work === "string" && accession.test(work) && Number.isInteger(seconds) && seconds >= 0 && seconds <= 300 ? {work, seconds} : null;
+    case "nav": return pages.includes(value) ? {value} : null;
+    case "kind": return categories.includes(value) ? {value} : null;
+    case "tag": return plainText(value, 64) && typeof selected === "boolean" ? {value, selected} : null;
+    case "images": return typeof selected === "boolean" ? {selected} : null;
+    case "year": return yearValue(value) ? {value} : null;
+    case "history": {
+      const name = plainText(title, 160);
+      return name && typeof selected === "boolean" ? {title: name, selected, ...(yearValue(period) ? {period} : {})} : null;
+    }
+    case "control":
+      return controls.includes(value) ? {value, ...(typeof selected === "boolean" ? {selected} : {}), ...(yearValue(period) ? {period} : {})} : null;
+    case "scroll":
+      return ["up", "down", "left", "right"].includes(direction) && ["screen", "strip", "detail"].includes(area) &&
+        Number.isInteger(distance) && distance >= 1 && distance <= 1000000 ?
+        {direction, distance, area, ...(yearValue(period) ? {period} : {})} : null;
+    default: return {};
+  }
+}
+
+function normalizeCell(cell) {
+  const {x, y, layer, layout, input} = cell ?? {};
+  if (!Number.isInteger(x) || x < 0 || x > 11 || !Number.isInteger(y) || y < 0 || y > 7 ||
+      !layers.includes(layer) || !layouts.includes(layout) || !["mouse", "touch", "pen", "pointer"].includes(input)) return null;
+  return {x, y, layer, layout, input};
+}
+
+export function normalizeVisitEvents(value, now = Date.now()) {
+  if (!Array.isArray(value) || !value.length || value.length > batchLimit) return null;
+  return value.flatMap(event => {
+    if (!event || ![event.id, event.session].every(id => typeof id === "string" && uuid.test(id)) ||
+        !pages.includes(event.page) || !kinds.includes(event.kind) || !Number.isSafeInteger(event.at) ||
+        event.at < now - retentionDays * dayMs || event.at > now + 10 * 60000) return [];
+    const details = normalizeDetails(event.kind, event.details);
+    const cell = normalizeCell(event.cell);
+    if (!details || (event.kind === "tap" && !cell)) return [];
+    return [{id: event.id, session: event.session, at: new Date(event.at).toISOString(), page: event.page, kind: event.kind, details, cell}];
+  });
+}
+
+export async function storeVisitEvents(sql, station, events) {
+  if (!events.length) return;
+  await sql`WITH expired AS (
+    DELETE FROM visit_analytics_events WHERE occurred_at < now() - (${retentionDays}::int * interval '1 day')
+  )
+  INSERT INTO visit_analytics_events (id, session_id, station, occurred_at, page, kind, details, cell)
+  SELECT id, session, ${station}, at, page, kind, details, NULLIF(cell, 'null'::jsonb)
+  FROM jsonb_to_recordset(${JSON.stringify(events)}::jsonb)
+    AS item(id uuid, session uuid, at timestamptz, page text, kind text, details jsonb, cell jsonb)
+  ON CONFLICT (id) DO NOTHING`;
+}
+
+function utcDate(value) {
+  if (!value || !datePattern.test(value)) return NaN;
+  const time = Date.parse(`${value}T00:00:00Z`);
+  return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value ? time : NaN;
+}
+
+export function normalizeVisitReport(params, now = Date.now()) {
+  const today = new Date(now + 9 * 3600000).toISOString().slice(0, 10);
+  const end = params.get("end") ?? today;
+  const start = params.get("start") ?? new Date(utcDate(today) - 6 * dayMs).toISOString().slice(0, 10);
+  const [first, last, current] = [start, end, today].map(utcDate);
+  const station = params.get("station"), page = params.get("page"), kind = params.get("kind");
+  const work = params.get("work"), session = params.get("session"), slot = params.get("slot"), cursor = params.get("cursor");
+  const layout = params.get("layout") ?? "landscape", layer = params.get("layer") ?? "page";
+  const screenPage = page || params.get("screen") || "timeline", position = params.get("position");
+  const [cursorAt, cursorId] = (cursor ?? "").split(",");
+  const cursorTime = Date.parse(cursorAt);
+  if (!Number.isFinite(first) || !Number.isFinite(last) || first > last || last > current ||
+      last - first >= 31 * dayMs || current - first > retentionDays * dayMs ||
+      (station && !/^[1-3]$/.test(station)) || (page && !pages.includes(page)) || (kind && !kinds.includes(kind)) ||
+      (work && !accession.test(work)) || (session && !uuid.test(session)) || (slot && !/^[1-7]:(?:[01]?\d|2[0-3])$/.test(slot)) ||
+      !layouts.includes(layout) || !layers.includes(layer) || !pages.includes(screenPage) ||
+      (position && !/^(?:[0-9]|1[01]):[0-7]$/.test(position)) ||
+      (cursor && (!cursorId || !uuid.test(cursorId) || !Number.isFinite(cursorTime) || new Date(cursorTime).toISOString() !== cursorAt || cursor !== `${cursorAt},${cursorId}`))) return null;
+  const [weekday, hour] = slot ? slot.split(":").map(Number) : [null, null];
+  const [x, y] = position ? position.split(":").map(Number) : [null, null];
+  return {start, end, station: station ? Number(station) : null, page: page || null, kind: kind || null, work: work || null,
+    session: session || null, weekday, hour, layout, layer, screenPage, x, y,
+    cursorAt: cursor ? cursorAt : null, cursorId: cursor ? cursorId : null};
+}
+
+export async function readVisitReport(sql, filter) {
+  const {start, end, station, page, kind, work, session, weekday, hour, layout, layer, screenPage, x, y, cursorAt, cursorId} = filter;
+  const chronological = Boolean(session);
+  const [result] = await sql`WITH scoped AS (
+    SELECT id, session_id, station, occurred_at, page, kind, details, cell, occurred_at AT TIME ZONE 'Asia/Tokyo' AS local_time
+    FROM visit_analytics_events
+    WHERE occurred_at >= (${start}::date::timestamp AT TIME ZONE 'Asia/Tokyo')
+      AND occurred_at < ((${end}::date + 1)::timestamp AT TIME ZONE 'Asia/Tokyo')
+      AND occurred_at >= now() - (${retentionDays}::int * interval '1 day')
+      AND (${station}::smallint IS NULL OR station = ${station})
+      AND (${page}::text IS NULL OR page = ${page})
+      AND (${kind}::text IS NULL OR kind = ${kind})
+      AND (${work}::text IS NULL OR details->>'work' = ${work})
+      AND (${session}::uuid IS NULL OR session_id = ${session})
+      AND (${x}::int IS NULL OR (page = ${screenPage} AND cell->>'layout' = ${layout} AND cell->>'layer' = ${layer}
+        AND (cell->>'x')::int = ${x}::int AND (cell->>'y')::int = ${y}::int))
+  ), filtered AS MATERIALIZED (
+    SELECT *, extract(isodow FROM local_time)::int AS weekday, extract(hour FROM local_time)::int AS hour
+    FROM scoped
+    WHERE (${weekday}::int IS NULL OR (extract(isodow FROM local_time) = ${weekday} AND extract(hour FROM local_time) = ${hour}::int))
+  ), histogram AS (
+    SELECT weekday, hour, count(*)::int AS count FROM filtered WHERE kind <> 'tap' GROUP BY weekday, hour
+  ), station_summary AS (
+    SELECT station, count(DISTINCT session_id)::int AS sessions, count(*) FILTER (WHERE kind <> 'tap')::int AS operations,
+      max(occurred_at) AS latest FROM filtered GROUP BY station
+  ), action_summary AS (
+    SELECT kind, count(*)::int AS count FROM filtered GROUP BY kind
+  ), screen AS (
+    SELECT (cell->>'x')::int AS x, (cell->>'y')::int AS y, count(*)::int AS count
+    FROM filtered WHERE page = ${screenPage} AND cell->>'layout' = ${layout} AND cell->>'layer' = ${layer} GROUP BY 1, 2
+  ), ranked AS (
+    SELECT details->>'work' AS work, (array_agg(details->>'title' ORDER BY occurred_at DESC))[1] AS title,
+      count(*)::int AS count FROM filtered WHERE kind = 'work' GROUP BY 1 ORDER BY count DESC, work LIMIT 12
+  ), log AS (
+    SELECT id, session_id AS session, station, occurred_at AS at, page, kind, details, cell FROM filtered
+    WHERE ${cursorAt}::timestamptz IS NULL OR CASE WHEN ${chronological}::bool
+      THEN (occurred_at, id) > (${cursorAt}::timestamptz, ${cursorId}::uuid)
+      ELSE (occurred_at, id) < (${cursorAt}::timestamptz, ${cursorId}::uuid) END
+    ORDER BY CASE WHEN ${chronological}::bool THEN occurred_at END, CASE WHEN ${chronological}::bool THEN id END,
+      occurred_at DESC, id DESC LIMIT 101
+  )
+  SELECT jsonb_build_object('events', count(*)::int, 'sessions', count(DISTINCT session_id)::int,
+      'views', count(*) FILTER (WHERE kind = 'view')::int,
+      'works', count(*) FILTER (WHERE kind = 'work')::int,
+      'operations', count(*) FILTER (WHERE kind <> 'tap')::int,
+      'positions', count(*) FILTER (WHERE cell IS NOT NULL)::int) AS totals,
+    COALESCE((SELECT jsonb_agg(histogram) FROM histogram), '[]') AS hours,
+    COALESCE((SELECT jsonb_agg(station_summary ORDER BY station) FROM station_summary), '[]') AS devices,
+    COALESCE((SELECT jsonb_agg(action_summary ORDER BY count DESC, kind) FROM action_summary), '[]') AS actions,
+    COALESCE((SELECT jsonb_agg(screen) FROM screen), '[]') AS grid,
+    COALESCE((SELECT jsonb_agg(ranked ORDER BY count DESC, work) FROM ranked), '[]') AS works,
+    COALESCE((SELECT jsonb_agg(log ORDER BY CASE WHEN ${chronological}::bool THEN at END,
+      CASE WHEN ${chronological}::bool THEN id END, at DESC, id DESC) FROM log), '[]') AS events FROM filtered`;
+  const more = result.events.length > 100;
+  const events = result.events.slice(0, 100);
+  const last = events.at(-1);
+  return {...result, events, next: more ? `${new Date(last.at).toISOString()},${last.id}` : null};
+}

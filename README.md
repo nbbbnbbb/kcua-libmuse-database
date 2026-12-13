@@ -47,6 +47,16 @@
 
 ビジター版の「絵を見る」「年表で見る」「第1期の出品作品」では、無操作が5分続くと「年表で見る」を表示し、絞り込みをすべて解除して1915年の段に移動します。その後も無操作が続く間は15分ごとに再読み込みします。タッチ・マウス・キー入力・スクロール操作があれば、最後の操作から5分を数え直します。再読み込み先に接続できない場合は、現在のページを保ち、1分後に再確認します。
 
+### 会場端末のアクセス分析
+
+[ビジター管理画面](https://kcua-libmuse-catalog.vercel.app/visit-admin?view=analytics) にログインし、「会場の端末を登録する」を開きます。会場の3台で、端末1・2・3のリンクをそれぞれ使用予定のブラウザーで一度開きます。登録はブラウザーごとに保持され、画面下部に端末番号が表示されます。登録リンクは設置担当者だけで共有してください。ブラウザーのサイトデータを消した場合は再登録が必要です。計測を終えるには、会場端末で登録解除リンクを開きます。
+
+日付・端末・画面・操作・資料番号でログを絞れます。「曜日・時間帯のヒートマップ」と「クリック・タップ位置」のマス、資料ランキングや操作名を選ぶと、対応するログが表示されます。クリック位置は画面に対する相対位置で、縦横の向きと資料詳細の開閉状態を切り替えられます。「利用の流れ」を選ぶと、同じ利用セッションの操作が古い順に並びます。時刻は日本時間で、5分間の操作の空白をセッションの区切りとします。
+
+記録は登録後の会場端末に限ります。通常の公開ページを開いただけのブラウザー、表示設定のプレビュー、放置時の自動再読み込みは集計しません。検索の実行は記録し、検索欄に入力した文章やIPアドレスは分析ログに保存しません。接続が途切れたときは未送信の最近800件までを同じブラウザーに保持して再送します。90日を過ぎたログは集計対象から外れ、次の送信時に削除されます。
+
+初回は Vercel にリンクした `server` で `npx vercel env run -e production -- node init-visit-analytics.js` を実行して Neon に記録テーブルを作ります。API と管理画面は下記の Vercel デプロイ手順で配信します。ビジター画面は GitHub Pages のデプロイで配信します。
+
 ## 作品の関係を調べる
 
 収蔵品一覧の **関係図で見る** や資料詳細の **図で調べる** から、その作品を中心にノードエディターが開きます。作品ノードの右側で、同じ作者や制作年などの接続口を押すと、関係する作品が曲線でつながって展開されます。同じ接続口を繰り返し押すと続きが表示され、追加された作品の接続口からも展開できます。
@@ -136,7 +146,15 @@ Vercelにリンクした `server` フォルダーで初回に `npm ci` を実行
 
     npx vercel env run -e production -- node init-shared-lists.js
 
-APIを変更した場合は同じフォルダーから `npx vercel deploy --prod` を実行します。共有リストの書き込みを受け付ける画面のオリジンは既定で `https://nbbbnbbb.github.io` です。別のオリジンで公開する場合は、Vercel の環境変数 `SHARED_LIST_ORIGIN` に設定します。GitHub Pages の Actions 変数 `CATALOG_API_URL` には Vercel の公開 HTTPS URL を `/api/catalog` まで指定します。画面の変更は `main` にマージすると Pages に反映されます。
+API を変更した場合は、コミット済みのサーバーファイルから本番へデプロイします。Vercel が Root Directory に `server` を指定しているため、`server/` を含む親フォルダーをデプロイ元にします。PowerShell では、リポジトリのルートで次のように実行できます。
+
+    $deploy = Join-Path $env:TEMP ("kcua-vercel-" + [guid]::NewGuid())
+    New-Item -ItemType Directory -Path $deploy
+    git archive --format=zip --output="$deploy/server.zip" HEAD server
+    Expand-Archive -LiteralPath "$deploy/server.zip" -DestinationPath "$deploy/source"
+    npx vercel deploy --cwd "$deploy/source" --project kcua-libmuse-catalog --scope nbbb02-4969 --prod
+
+共有リストの書き込みを受け付ける画面のオリジンは既定で `https://nbbbnbbb.github.io` です。別のオリジンで公開する場合は、Vercel の環境変数 `SHARED_LIST_ORIGIN` に設定します。GitHub Pages の Actions 変数 `CATALOG_API_URL` には Vercel の公開 HTTPS URL を `/api/catalog` まで指定します。画面の変更は `main` にマージすると Pages に反映されます。
 
 ## 展示設計
 
