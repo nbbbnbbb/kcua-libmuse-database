@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow,noimageindex">
+  <title>会場端末のアクセス分析｜ビジター管理画面</title>
+  <script src="/visit-admin?view=analytics-script" defer></script>
+  <style>
+    :root{color-scheme:dark;--background:#171714;--paper:#22221e;--field:#191916;--line:#494438;--ink:#f3eee3;--sub:#c5beac;--gold:#edbe78;--graph:#afb98d;--heat0:#292920;--heat1:#624d32;--heat2:#96622f;--heat3:#c4843c;--heat4:#f2c379;--radius:.55rem}
+    *{box-sizing:border-box}[hidden]{display:none!important}
+    body{margin:0;background:var(--background);color:var(--ink);font:1rem/1.6 "Hiragino Kaku Gothic ProN","Yu Gothic",system-ui,sans-serif}
+    h1,h2,h3,p{margin:0}h1{font:500 clamp(2rem,5vw,3.5rem)/1.25 "Yu Mincho","Hiragino Mincho ProN",serif;letter-spacing:.035em}
+    h2{font-size:1.2rem;line-height:1.35}h3{font-size:1rem}a{color:inherit;text-underline-offset:.24em}
+    button,input,select{font:inherit;color:inherit}button,input,select{min-height:42px;border:1px solid var(--line);border-radius:.28rem;padding:.37rem .58rem;background:var(--field)}
+    button{cursor:pointer}button:hover:not(:disabled){border-color:var(--gold)}button:disabled{opacity:.5;cursor:default}
+    :focus-visible{outline:2px solid var(--gold);outline-offset:2px}button.primary{color:#261d13;background:var(--gold);border-color:var(--gold);font-weight:700}
+    .shell{width:min(100% - clamp(1.5rem,5vw,5rem),78rem);margin-inline:auto}
+    .mast{border-bottom:1px solid var(--line)}.mast-inner{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.3rem 1.1rem;min-height:60px;padding:.5rem 0}
+    .brand{font-size:.86rem;letter-spacing:.08em;color:var(--gold)}.mast nav{display:flex;gap:1rem;align-items:center;font-size:.85rem;flex-wrap:wrap}.mast nav button{font-size:inherit;min-height:34px}
+    main{padding-block:clamp(1.45rem,4vw,3.1rem) 3rem;display:grid;gap:1rem}.intro{display:flex;align-items:flex-end;justify-content:space-between;flex-wrap:wrap;gap:1rem;margin-bottom:.32rem}
+    .intro p,.hint{color:var(--sub);font-size:.84rem}.intro p{margin-top:.45rem}.setup-link{font-size:.88rem;padding-bottom:.16rem}
+    .panel{background:var(--paper);border:1px solid var(--line);border-radius:var(--radius);padding:clamp(.8rem,2vw,1.25rem);min-width:0}
+    .panel-header{display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:.55rem .9rem;margin-bottom:.85rem}.panel-header p{margin-top:.25rem}
+    .filters{display:grid;gap:.62rem}.fields,.date-group,.quick-dates,.active-filters,.map-controls,.paging{display:flex;flex-wrap:wrap;gap:.42rem .65rem;align-items:end}
+    .fields label,.map-controls label{display:grid;gap:.22rem;font-size:.8rem;color:var(--sub)}.fields input,.fields select,.map-controls select{font-size:.88rem;color:var(--ink);max-width:100%}
+    .quick-dates button,.active-filters button{font-size:.8rem;min-height:32px}.active-filters button{border-color:#806d51;color:var(--gold)}
+    #report-status{min-height:1.3em;color:var(--sub);font-size:.84rem}#report-status[data-error]{color:#ffbb9b}#report-results{display:grid;gap:1rem}
+    .metrics,.devices{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.6rem}.metric,.device{min-width:0;background:var(--field);border:1px solid var(--line);border-radius:.35rem;padding:.7rem .85rem}
+    .metric span,.device span{display:block;color:var(--sub);font-size:.83rem}.metric strong{font-size:clamp(1.45rem,4vw,2.5rem);font-weight:550;line-height:1.15;font-variant-numeric:tabular-nums;color:var(--gold)}
+    .devices{grid-template-columns:repeat(3,minmax(0,1fr))}.device{text-align:left}.device strong{display:block;font-size:1rem;color:var(--ink)}.device[aria-pressed=true]{border-color:var(--gold)}
+    .heat-legend{display:flex;align-items:center;gap:.32rem;font-size:.76rem;color:var(--sub)}.heat-legend span:not(.legend-text){width:1rem;height:.74rem;border-radius:.12rem}
+    .level0{background:var(--heat0)}.level1{background:var(--heat1)}.level2{background:var(--heat2)}.level3{background:var(--heat3)}.level4{background:var(--heat4)}
+    .overflow{overflow-x:auto}.hour-map{width:100%;min-width:660px;border-collapse:separate;border-spacing:3px;table-layout:fixed;text-align:center;font-size:.73rem;color:var(--sub)}
+    .hour-map th:first-child{width:2.1rem}.hour-map th{font-weight:500}.hour-map td{padding:0}.hour-map td span,.hour-map td button{display:block;width:100%;height:1.65rem;border:1px solid transparent;border-radius:.15rem}
+    .hour-map td button,.screen-map button{min-height:0;padding:0}.hour-map td button:hover,.screen-map button:hover{border-color:var(--ink)}
+    .hour-map button[aria-pressed=true],.screen-map button[aria-pressed=true]{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+    .split,.summary-pair{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:1rem}
+    .split{align-items:start}.summary-pair{grid-template-columns:1fr 1fr;gap:1rem}.screen-frame{padding:.55rem;border:1px solid var(--line);border-radius:.35rem;background:var(--field);max-width:36rem;margin-inline:auto}
+    .screen-frame.portrait{max-width:21rem}.screen-marks{display:flex;justify-content:space-between;color:var(--sub);font-size:.74rem;padding:0 .1rem .3rem}
+    .screen-map{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));grid-template-rows:repeat(8,minmax(0,1fr));gap:3px;aspect-ratio:16/9}
+    .portrait .screen-map{aspect-ratio:4/5}.screen-map>*{border:1px solid transparent;border-radius:.13rem}.map-caption{margin-top:.6rem;text-align:center;color:var(--sub);font-size:.8rem}
+    .bars{display:grid;gap:.42rem;margin:0;padding:0;list-style:none}.bar{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;width:100%;min-height:41px;gap:.4rem;text-align:left;font-size:.85rem;isolation:isolate;overflow:hidden}
+    .bar meter{position:absolute;inset:auto 0 0;width:100%;height:4px;z-index:-1;appearance:none}.bar meter::-webkit-meter-bar{background:var(--field);border:0;border-radius:0}.bar meter::-webkit-meter-optimum-value{background:var(--graph)}.bar meter::-moz-meter-bar{background:var(--graph)}
+    .bar span{overflow-wrap:anywhere}.bar small{display:block;color:var(--sub);line-height:1.3}.bar b{font-variant-numeric:tabular-nums;font-weight:600;color:var(--gold)}.empty{color:var(--sub);font-size:.86rem;padding:.5rem 0}
+    .log-table{width:100%;min-width:685px;border-collapse:collapse;font-size:.84rem}.log-table th,.log-table td{padding:.48rem .45rem;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}.log-table th{color:var(--sub);font-weight:500;white-space:nowrap}.log-table td{overflow-wrap:anywhere}.log-table td:nth-child(-n+3){white-space:nowrap}.log-table td:first-child{font-variant-numeric:tabular-nums}.log-table td small{display:block;color:var(--sub)}.log-table button{min-height:31px;font-size:.77rem;white-space:nowrap}
+    .paging{justify-content:flex-end;margin-top:.68rem}.paging span{color:var(--sub);font-size:.8rem;align-self:center}#setup{scroll-margin-top:1rem}#setup summary{cursor:pointer;font-weight:650}#setup p{margin-top:.48rem}
+    .station-links{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.55rem;margin:.65rem 0}.station-link{display:flex;align-items:center;justify-content:space-between;gap:.4rem;flex-wrap:wrap;background:var(--field);padding:.4rem .62rem;border:1px solid var(--line);border-radius:.3rem}.station-link button{min-height:33px;font-size:.79rem}
+    @media(max-width:850px){.split{grid-template-columns:1fr}.screen-frame{margin-inline:0}.bars{gap:.32rem}}
+    @media(max-width:520px){.metrics,.summary-pair{grid-template-columns:1fr 1fr}.devices,.station-links,.summary-pair{grid-template-columns:1fr}.device span{display:inline;margin-right:.55rem}.device strong{margin-bottom:.15rem}}
+  </style>
+</head>
+<body>
+  <header class="mast"><div class="shell mast-inner">
+    <p class="brand">景聴園　画の時代、絵の呼吸</p>
+    <nav aria-label="ビジター管理画面">
+      <a href="/visit-admin">表示設定</a>
+      <form method="post" action="/visit-admin?view=logout"><button type="submit">ログアウト</button></form>
+    </nav>
+  </div></header>
+  <main class="shell">
+    <div class="intro">
+      <div><h1>会場端末のアクセス分析</h1><p>3台の端末で、いつ、どの画面や資料が利用されたかを確認できます。時刻は日本時間です。</p></div>
+      <a class="setup-link" id="setup-link" href="#setup">会場の端末を登録する</a>
+    </div>
+    <form id="filters" class="panel filters" aria-label="ログの絞り込み">
+      <div class="quick-dates" aria-label="期間を選ぶ">
+        <button type="button" data-days="1">今日</button><button type="button" data-days="7">直近7日</button><button type="button" data-days="30">直近30日</button>
+      </div>
+      <div class="fields">
+        <div class="date-group"><label>開始日<input name="start" type="date" required></label><label>終了日<input name="end" type="date" required></label></div>
+        <label>端末<select name="station"><option value="">全端末</option><option value="1">端末1</option><option value="2">端末2</option><option value="3">端末3</option></select></label>
+        <label>画面<select name="page"><option value="">全画面</option><option value="timeline">年表で見る</option><option value="gallery">絵を見る</option><option value="exhibition">第1期の出品作品</option></select></label>
+        <label>操作<select name="kind"><option value="">すべての記録</option></select></label>
+        <label>資料番号<input name="work" inputmode="numeric" pattern="[0-9]{1,20}" maxlength="20" size="14" placeholder="資料番号を入力"></label>
+        <button type="submit" class="primary">表示を更新</button>
+      </div>
+      <div id="active-filters" class="active-filters" aria-label="追加の絞り込み" hidden></div>
+      <p id="report-status" role="status" aria-live="polite">ログを読み込んでいます…</p>
+    </form>
+    <div id="report-results" hidden>
+      <section class="metrics" aria-label="利用状況">
+        <div class="metric"><span>利用セッション</span><strong id="stat-sessions">0</strong></div>
+        <div class="metric"><span>画面閲覧</span><strong id="stat-views">0</strong></div>
+        <div class="metric"><span>資料を開いた回数</span><strong id="stat-works">0</strong></div>
+        <div class="metric"><span>クリック・タップ位置</span><strong id="stat-positions">0</strong></div>
+      </section>
+      <section class="panel" aria-labelledby="devices-title">
+        <div class="panel-header"><div><h2 id="devices-title">端末ごとの利用</h2><p class="hint">セッションは5分間操作がないと区切ります。カードを選ぶとその端末に絞れます。</p></div></div>
+        <div id="devices" class="devices"></div>
+      </section>
+      <section class="panel" aria-labelledby="hour-title">
+        <div class="panel-header"><div><h2 id="hour-title">曜日・時間帯のヒートマップ</h2><p class="hint">画面閲覧や資料を開いた回数などを集計します。色のついたマスを選ぶと、その曜日・時間帯に絞れます。</p></div>
+          <div class="heat-legend" aria-label="濃淡は記録件数を表します"><span class="legend-text">0件</span><span class="level0"></span><span class="level1"></span><span class="level2"></span><span class="level3"></span><span class="level4"></span><span class="legend-text" id="hour-max">最多</span></div>
+        </div>
+        <div id="hour-map" class="overflow" tabindex="0" aria-label="曜日・時間帯別の記録件数"></div>
+      </section>
+      <div class="split">
+        <section class="panel" aria-labelledby="screen-title">
+          <div class="panel-header"><div><h2 id="screen-title">クリック・タップ位置</h2><p class="hint">画面を12列×8行に区切って集計しています。スクロール位置や作品の配置が違う場合も、画面内の相対位置で集計します。</p></div></div>
+          <div class="map-controls panel-header">
+            <label>画面<select id="map-page"><option value="timeline">年表で見る</option><option value="gallery">絵を見る</option><option value="exhibition">第1期の出品作品</option></select></label>
+            <label>向き<select id="map-layout"><option value="landscape">横向き</option><option value="portrait">縦向き</option></select></label>
+            <label>表示<select id="map-layer"><option value="page">通常画面</option><option value="detail">資料詳細を表示中</option></select></label>
+          </div>
+          <div id="screen-frame" class="screen-frame"><div class="screen-marks"><span>左上</span><span>右上</span></div><div id="screen-map" class="screen-map" role="group" aria-label="クリック・タップ位置の分布"></div></div>
+          <p id="screen-status" class="map-caption"></p>
+        </section>
+        <div class="summary-pair">
+          <section class="panel" aria-labelledby="works-title">
+            <div class="panel-header"><div><h2 id="works-title">よく開かれた資料</h2><p class="hint">上位12件</p></div></div>
+            <ol id="works" class="bars"></ol>
+          </section>
+          <section class="panel" aria-labelledby="actions-title">
+            <div class="panel-header"><div><h2 id="actions-title">操作の内訳</h2><p class="hint">操作名からログを絞り込み</p></div></div>
+            <ul id="actions" class="bars"></ul>
+          </section>
+        </div>
+      </div>
+      <section id="log" class="panel" aria-labelledby="log-title">
+        <div class="panel-header"><div><h2 id="log-title">操作ログ</h2><p id="log-order" class="hint">新しい順。「利用の流れ」で、同じセッションの画面移動と操作を時系列で確認できます。</p></div></div>
+        <div class="overflow" tabindex="0" aria-label="操作ログの表"><table class="log-table">
+          <thead><tr><th scope="col">日時</th><th scope="col">端末</th><th scope="col">画面</th><th scope="col">操作</th><th scope="col">詳細</th><th scope="col">セッション</th></tr></thead><tbody id="events"></tbody>
+        </table></div>
+        <div class="paging"><span id="page-label"></span><button id="prev" type="button">前の100件</button><button id="next" type="button">次の100件</button></div>
+      </section>
+    </div>
+    <details id="setup" class="panel">
+      <summary>会場端末の登録と解除</summary>
+      <p class="hint">会場で使うブラウザーに、端末ごとに異なる登録リンクを一度開いてください。登録はそのブラウザーに保存されます。登録リンクは会場の設置担当者だけで共有してください。</p>
+      <div id="station-links" class="station-links"></div>
+      <p class="hint" id="setup-status" role="status"></p>
+      <p class="hint">登録を解除するときは、その端末のブラウザーで登録解除リンクを開きます。IPアドレスや入力した検索文は分析ログに保存しません。90日を過ぎたログは集計対象から外れ、端末からの次の送信時に削除します。</p>
+    </details>
+  </main>
+</body>
+</html>

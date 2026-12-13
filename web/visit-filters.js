@@ -28,7 +28,7 @@ function wireVisitFilters({defaultImages = true, onChange}) {
   host.innerHTML = `
     <div class="visit-filter-main">
       <div class="visit-kinds" role="group" aria-label="資料の種類"></div>
-      <button id="open-finder" class="filter-toggle" type="button" aria-expanded="false" aria-controls="finder">検索</button>
+      <button id="open-finder" class="filter-toggle" type="button" aria-expanded="false" aria-controls="finder" data-visit-control="finder">検索</button>
     </div>
     <form id="finder" class="visit-finder" aria-label="作品を検索" hidden>
       <label class="visit-search-input">作品名・作家・番号<input type="search" id="q" maxlength="120"></label>
@@ -38,7 +38,7 @@ function wireVisitFilters({defaultImages = true, onChange}) {
     </form>
     <div class="visit-tagbar" hidden>
       <span>タグ</span><div class="visit-tags" id="visit-tags" role="group" aria-label="目録タグ"></div>
-      <button class="filter-toggle" id="expand-tags" type="button" aria-expanded="false" aria-controls="visit-tags">展開</button>
+      <button class="filter-toggle" id="expand-tags" type="button" aria-expanded="false" aria-controls="visit-tags" data-visit-control="tags">展開</button>
     </div>`;
   const kindButtons = $(".visit-kinds"), tagBar = $(".visit-tagbar"), tagButtons = $("#visit-tags");
   const finder = $("#finder"), finderToggle = $("#open-finder"), expandTags = $("#expand-tags");
@@ -109,13 +109,17 @@ function wireVisitFilters({defaultImages = true, onChange}) {
     const button = event.target.closest("[data-kind]");
     if (button) {
       state.kind = button.dataset.kind;
+      globalThis.VisitAnalytics?.track("kind", {value: state.kind || "すべて"}, event);
       changed();
     }
   });
   tagButtons.addEventListener("click", event => {
-    const tag = event.target.closest("[data-tag]")?.dataset.tag;
+    const button = event.target.closest("[data-tag]");
+    const tag = button?.dataset.tag;
     if (!tag) return;
-    state.tags = state.tags.includes(tag) ? state.tags.filter(value => value !== tag) : [...state.tags, tag];
+    const selected = !state.tags.includes(tag);
+    state.tags = selected ? [...state.tags, tag] : state.tags.filter(value => value !== tag);
+    if (button.dataset.catalogTag) globalThis.VisitAnalytics?.track("tag", {value: button.dataset.catalogTag, selected}, event);
     changed();
   });
   expandTags.addEventListener("click", () => {
@@ -131,18 +135,21 @@ function wireVisitFilters({defaultImages = true, onChange}) {
   finder.addEventListener("submit", event => {
     event.preventDefault();
     state.query = search.value.trim();
+    globalThis.VisitAnalytics?.track("search", {}, event);
     changed();
   });
   search.addEventListener("search", () => {
     state.query = search.value.trim();
     changed();
   });
-  images.addEventListener("change", () => {
+  images.addEventListener("change", event => {
     state.images = images.checked;
+    globalThis.VisitAnalytics?.track("images", {selected: state.images}, event);
     images.dataset.changed = "true";
     changed();
   });
-  $("#clear-filters").addEventListener("click", () => {
+  $("#clear-filters").addEventListener("click", event => {
+    globalThis.VisitAnalytics?.track("reset", {}, event);
     restore(new URLSearchParams());
     onChange();
   });
@@ -162,13 +169,16 @@ function wireVisitFilters({defaultImages = true, onChange}) {
         for (const [key, label] of work.tags) {
           const tag = counts.get(key);
           if (tag) tag.count++;
-          else counts.set(key, {label, count: 1});
+          else counts.set(key, {label, count: 1, catalog: true});
         }
       }
       for (const tag of state.tags) if (!counts.has(tag)) counts.set(tag, {label: tag, count: 0});
       const sorted = [...counts].sort(([, a], [, b]) => b.count - a.count || a.label.localeCompare(b.label, "ja"));
-      tagButtons.replaceChildren(...sorted.map(([key, {label, count}]) =>
-        chip(`${label}（${nf.format(count)}件）`, "tag", key)));
+      tagButtons.replaceChildren(...sorted.map(([key, {label, count, catalog}]) => {
+        const button = chip(`${label}（${nf.format(count)}件）`, "tag", key);
+        if (catalog) button.dataset.catalogTag = label;
+        return button;
+      }));
       tagBar.hidden = sorted.length === 0;
       expandTags.hidden = sorted.length < 2;
       refresh();

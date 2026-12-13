@@ -86,6 +86,8 @@ function makeGallery(works, label) {
   const previous = el("button", "←", "timeline-slide previous-slide");
   const next = el("button", "→", "timeline-slide next-slide");
   previous.type = next.type = "button";
+  previous.setAttribute("data-visit-control", "carousel-prev");
+  next.setAttribute("data-visit-control", "carousel-next");
   previous.setAttribute("aria-label", `${label}を1画面分左へ`);
   next.setAttribute("aria-label", `${label}を1画面分右へ`);
   carousel.append(previous, gallery, next);
@@ -150,7 +152,9 @@ function makeEvents(events, from) {
   aside.append(title, eventList(featured));
   if (remaining.length) {
     const more = el("details", "", "timeline-event-overflow");
-    more.append(el("summary", `ほかの出来事（${nf.format(remaining.length)}件）`), eventList(remaining));
+    const summary = el("summary", `ほかの出来事（${nf.format(remaining.length)}件）`);
+    summary.setAttribute("data-visit-control", "history-more");
+    more.append(summary, eventList(remaining));
     aside.append(more);
   }
   return aside;
@@ -187,6 +191,7 @@ function makeImagelessWorks(works, sectionId, label) {
   panel.id = `${sectionId}-imageless`;
   panel.hidden = true;
   toggle.type = "button";
+  toggle.setAttribute("data-visit-control", "imageless");
   toggle.setAttribute("aria-controls", panel.id);
   toggle.setAttribute("aria-expanded", "false");
   toggle.addEventListener("click", () => {
@@ -225,7 +230,9 @@ function renderSection(period, imagesOnly) {
   if (visibleRanges.length) {
     const details = el("details", "", "timeline-ranges");
     details.open = !visibleWorks.length || visibleRanges.includes(view.work);
-    details.append(el("summary", `制作年代に幅のある作品（${nf.format(visibleRanges.length)}点）`),
+    const summary = el("summary", `制作年代に幅のある作品（${nf.format(visibleRanges.length)}点）`);
+    summary.setAttribute("data-visit-control", "range");
+    details.append(summary,
       makeGallery(visibleRanges, `${label}に始まる制作年代に幅のある作品`));
     gallery.append(details);
   }
@@ -274,7 +281,8 @@ function jumpTo(item, target = item?.title, focus = true) {
   target.scrollIntoView({block: "start"});
 }
 
-function jumpToYear(year) {
+function jumpToYear(year, event) {
+  globalThis.VisitAnalytics?.track("year", {value: year ?? "undated"}, event);
   const from = year === null ? null : startOfPeriod(year);
   let item = sections.find((entry) => entry.from === from);
   if (!item) {
@@ -302,7 +310,7 @@ function renderTimeline() {
     const button = el("button", String(item.from));
     button.type = "button";
     button.setAttribute("aria-label", item.label);
-    button.addEventListener("click", () => jumpToYear(item.from));
+    button.addEventListener("click", event => jumpToYear(item.from, event));
     item.button = button;
     buttons.append(button);
   }
@@ -386,13 +394,13 @@ const filters = wireVisitFilters({onChange: updateFilters});
 galleryObserver = new ResizeObserver(entries => {
   for (const entry of entries) carouselUpdates.get(entry.target)();
 });
-$("#previous").addEventListener("click", () => jumpToYear(sections[sections.indexOf(active) - 1].from));
-$("#next").addEventListener("click", () => jumpToYear(sections[sections.indexOf(active) + 1].from));
+$("#previous").addEventListener("click", event => jumpToYear(sections[sections.indexOf(active) - 1].from, event));
+$("#next").addEventListener("click", event => jumpToYear(sections[sections.indexOf(active) + 1].from, event));
 $("#year-jump").addEventListener("submit", (event) => {
   event.preventDefault();
-  jumpToYear($("#jump-year").valueAsNumber);
+  jumpToYear($("#jump-year").valueAsNumber, event);
 });
-$("#undated").addEventListener("click", () => jumpToYear(null));
+$("#undated").addEventListener("click", event => jumpToYear(null, event));
 $("#retry").addEventListener("click", initializeTimeline);
 window.addEventListener("scroll", () => {
   if (sections.length && !scrollFrame) scrollFrame = requestAnimationFrame(syncActive);

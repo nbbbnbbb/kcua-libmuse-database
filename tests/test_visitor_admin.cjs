@@ -39,7 +39,9 @@ function fixture(configuredPassword=password) {
   };
   const env={VISIT_ADMIN_PASSWORD:configuredPassword,VISIT_SETTINGS_ADMIN_TOKEN:secret};
   const {visitSettingsAPI,saveVisitSettings}=loadAPI("visit-settings","({visitSettingsAPI,saveVisitSettings})",{neon:connect});
-  const visitAdminAPI=loadAPI("visit-admin","visitAdminAPI",{neon:connect,Date:{now:()=>now},saveVisitSettings});
+  const visitAdminAPI=loadAPI("visit-admin","visitAdminAPI",{neon:connect,Date:{now:()=>now},saveVisitSettings,
+    normalizeVisitReport:params=>params.get("start")==="invalid" ? null : {},
+    readVisitReport:async()=>({totals:{works:2}}), visitStationLinks:()=>({stations:[{id:1}]})});
   const read=name=>readFileSync(path.join(root,"server","visit-admin",name),"utf8");
   return {api:visitAdminAPI(connect,env,read),publicAPI:visitSettingsAPI(connect,env),
     withPassword:next=>visitAdminAPI(connect,{...env,VISIT_ADMIN_PASSWORD:next},read),
@@ -102,4 +104,18 @@ test("password attempts are limited across callers and recover after the login w
   advance(15*60*1000);
   assert.equal((await login(api,password)).status,303);
   assert.equal((await fixture("").api.fetch(new Request(admin))).status,503);
+});
+
+test("analytics reports, assets and registration links require the existing admin session", async () => {
+  const {api}=fixture();
+  const cookie=(await login(api,password)).headers.get("set-cookie").split(";")[0];
+  for (const view of ["analytics", "analytics-script", "stations", "report"]) {
+    const url=`${admin}?view=${view}`;
+    assert.equal((await api.fetch(new Request(url))).status,401);
+    const response=await api.fetch(new Request(url,{headers:{Cookie:cookie}}));
+    assert.equal(response.status,200);
+    assert.equal(response.headers.get("cache-control"),"no-store");
+    assert.equal(response.headers.has("access-control-allow-origin"),false);
+  }
+  assert.equal((await api.fetch(new Request(`${admin}?view=report&start=invalid`,{headers:{Cookie:cookie}}))).status,400);
 });

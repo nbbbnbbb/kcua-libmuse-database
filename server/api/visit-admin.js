@@ -2,6 +2,7 @@ import {createHmac, timingSafeEqual} from "node:crypto";
 import {readFileSync} from "node:fs";
 import {neon} from "@neondatabase/serverless";
 import {saveVisitSettings} from "./visit-settings.js";
+import {normalizeVisitReport, readVisitReport, visitStationLinks} from "../visit-analytics.js";
 
 const adminPath = "/visit-admin";
 const cookieName = "__Host-kcua-visit-admin";
@@ -85,6 +86,20 @@ export function visitAdminAPI(connect=neon, env=process.env, readAsset=readDashb
         return signedIn ? textResponse(readAsset("dashboard.html"),"text/html") : loginPage();
       }
       if(view==="script"&&signedIn)return textResponse(readAsset("dashboard.js"),"text/javascript");
+      if(signedIn&&view==="analytics")return textResponse(readAsset("analytics.html"),"text/html");
+      if(signedIn&&view==="analytics-script")return textResponse(readAsset("analytics.js"),"text/javascript");
+      if(signedIn&&view==="stations")return Response.json(visitStationLinks(secret),{headers:securityHeaders});
+      if(signedIn&&view==="report"){
+        const filter=normalizeVisitReport(url.searchParams);
+        if(!filter)return fail(400,"日付や絞り込み条件を確認してください。");
+        try {
+          const result=await readVisitReport(connect(env.DATABASE_URL),filter);
+          return Response.json(result,{headers:securityHeaders});
+        } catch(error){
+          console.error("Visit analytics unavailable",error?.code??error?.name);
+          return fail(503,"アクセスログを読み込めませんでした。");
+        }
+      }
       return fail(signedIn ? 404 : 401,"管理画面へのログインが必要です。");
     }
     if(request.headers.get("origin")!==url.origin)return fail(403,"管理画面から操作してください。");
