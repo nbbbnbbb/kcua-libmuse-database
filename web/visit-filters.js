@@ -22,6 +22,18 @@ function filterVisitWorks(works, {kind, query, images, tags}) {
     terms.every(term => work.search.includes(term)) && tags.every(tag => work.tags.has(tag)));
 }
 
+function countVisitTags(works) {
+  const counts = new Map();
+  for (const work of works) {
+    for (const [key, label] of work.tags) {
+      const tag = counts.get(key);
+      if (tag) tag.count++;
+      else counts.set(key, {label, count: 1});
+    }
+  }
+  return counts;
+}
+
 function wireVisitFilters({defaultImages = true, onChange}) {
   const header = $(".visit-header");
   const host = $("#visit-filters");
@@ -43,6 +55,7 @@ function wireVisitFilters({defaultImages = true, onChange}) {
   const kindButtons = $(".visit-kinds"), tagBar = $(".visit-tagbar"), tagButtons = $("#visit-tags");
   const finder = $("#finder"), finderToggle = $("#open-finder"), expandTags = $("#expand-tags");
   const search = $("#q"), images = $("#images");
+  const buttonsByTag = new Map();
   let state;
 
   function chip(text, data, value) {
@@ -69,7 +82,6 @@ function wireVisitFilters({defaultImages = true, onChange}) {
   function refresh() {
     const kind = ["絵手本", "模本"].includes(state.kind) ? "絵手本・模本" : state.kind;
     for (const button of kindButtons.children) button.setAttribute("aria-pressed", String(button.dataset.kind === kind));
-    for (const button of tagButtons.children) button.setAttribute("aria-pressed", String(state.tags.includes(button.dataset.tag)));
     const outgoing = writeFilters(new URLSearchParams()).toString();
     const preview = new URLSearchParams(location.search).get("preview") === "1" ? "?preview=1" : "";
     for (const link of header.querySelectorAll(".visit-views a")) {
@@ -102,6 +114,30 @@ function wireVisitFilters({defaultImages = true, onChange}) {
   function changed() {
     refresh();
     onChange();
+  }
+
+  function updateTagCounts(works) {
+    const counts = countVisitTags(works);
+    for (const tag of state.tags) {
+      if (buttonsByTag.has(tag)) continue;
+      const button = chip("", "tag", tag);
+      buttonsByTag.set(tag, button);
+      tagButtons.append(button);
+    }
+    for (const [key, button] of buttonsByTag) {
+      const selected = state.tags.includes(key);
+      if (!selected && !button.dataset.catalogTag) {
+        button.remove();
+        buttonsByTag.delete(key);
+        continue;
+      }
+      const label = button.dataset.catalogTag ?? key;
+      const text = `${label}（${nf.format(counts.get(key)?.count ?? 0)}件）`;
+      if (button.textContent !== text) button.textContent = text;
+      button.setAttribute("aria-pressed", String(selected));
+    }
+    tagBar.hidden = buttonsByTag.size === 0;
+    expandTags.hidden = buttonsByTag.size < 2;
   }
 
   kindButtons.append(...visitKinds.map(kind => chip(kind || "すべて", "kind", kind)));
@@ -162,27 +198,20 @@ function wireVisitFilters({defaultImages = true, onChange}) {
   return {
     restore, save,
     get imagesOnly() { return state.images; },
-    apply: (works, {images = state.images} = {}) => filterVisitWorks(works, {...state, images}),
+    apply(works, {images = state.images} = {}) {
+      const filtered = filterVisitWorks(works, {...state, images});
+      updateTagCounts(filtered);
+      return filtered;
+    },
     setTags(works) {
-      const counts = new Map();
-      for (const work of works) {
-        for (const [key, label] of work.tags) {
-          const tag = counts.get(key);
-          if (tag) tag.count++;
-          else counts.set(key, {label, count: 1, catalog: true});
-        }
+      const sorted = [...countVisitTags(works)].sort(([, a], [, b]) => b.count - a.count || a.label.localeCompare(b.label, "ja"));
+      buttonsByTag.clear();
+      for (const [key, {label}] of sorted) {
+        const button = chip("", "tag", key);
+        button.dataset.catalogTag = label;
+        buttonsByTag.set(key, button);
       }
-      for (const tag of state.tags) if (!counts.has(tag)) counts.set(tag, {label: tag, count: 0});
-      const sorted = [...counts].sort(([, a], [, b]) => b.count - a.count || a.label.localeCompare(b.label, "ja"));
-      tagButtons.replaceChildren(...sorted.map(([key, {label, count, catalog}]) => {
-        const button = chip(`${label}（${nf.format(count)}件）`, "tag", key);
-        if (catalog) button.dataset.catalogTag = label;
-        return button;
-      }));
-      tagBar.hidden = sorted.length === 0;
-      expandTags.hidden = sorted.length < 2;
-      refresh();
-      measureHeader();
+      tagButtons.replaceChildren(...buttonsByTag.values());
     },
   };
 }
