@@ -1,5 +1,6 @@
 """Serve the KCUA study database on this computer."""
 
+from artist_repairs import restore_artist
 import argparse
 from collections import Counter
 from contextlib import contextmanager
@@ -152,7 +153,7 @@ def read_catalog(*, quarantined=False, public=False, embed_ids=frozenset()):
         scope_counts = Counter()
         quarantine_count = 0
         for row in db.execute(join):
-            work = json.loads(row["document"])
+            work = restore_artist(json.loads(row["document"]))
             scopes = work["scopes"]
             is_quarantined = ("east" not in scopes and "recovered" not in scopes
                               and not GRADUATION_SCOPES.isdisjoint(scopes))
