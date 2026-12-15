@@ -1,5 +1,6 @@
 """Copy the public catalogue and its published images into the local study database."""
 
+from artist_repairs import restore_artist
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
@@ -311,7 +312,7 @@ def store_catalog(records, counts):
         """)
         db.execute("DELETE FROM works")
         db.executemany("INSERT INTO works VALUES (?, ?)", (
-            (key, json.dumps(value, ensure_ascii=False)) for key, value in records.items()
+            (key, json.dumps(restore_artist(value), ensure_ascii=False)) for key, value in records.items()
         ))
         db.executemany("INSERT OR REPLACE INTO metadata VALUES (?, ?)", (
             ("updated", datetime.now().astimezone().isoformat(timespec="seconds")),
