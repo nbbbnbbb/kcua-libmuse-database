@@ -1,5 +1,13 @@
 "use strict";
 
+// Temporary exhibition redirect. Set to "" to restore the visitor pages.
+const visitRedirectURL = "https://keichoen-relations.pesusu.chatgpt.site/#home";
+if (visitRedirectURL && typeof window !== "undefined" &&
+    /\/visit(?:-timeline|-exhibition)?\.html?$/.test(window.location?.pathname) &&
+    new URLSearchParams(window.location.search).get("preview") !== "1") {
+  window.location.replace(visitRedirectURL);
+}
+
 const visitDefaultSettings = Object.freeze({
   motion:true, speed:18, variation:35, direction:"mixed", hover:true, zoom:112, gap:5, density:100, trim:true,
   timelineStep:5,
