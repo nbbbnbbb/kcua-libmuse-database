@@ -58,6 +58,7 @@ function activeList() {
 }
 
 function selectList(id) {
+  if (catalogAPI) listLikes.resetFilter();
   listView.id = id;
   listView.shown = listPageSize;
 }
@@ -68,8 +69,11 @@ function refreshLists() {
   if (catalogAPI) status.textContent = "共有リストを取得中です。";
   listView.refresh = writeTask(async () => {
     try {
-      const {lists} = await request("/api/lists");
-      const changed = !listView.loaded || JSON.stringify(state.lists) !== JSON.stringify(lists);
+      const [{lists}, votesChanged] = await Promise.all([
+        request("/api/lists"),
+        catalogAPI && state.route === "lists" && listLikes.refresh(),
+      ]);
+      const changed = votesChanged || !listView.loaded || JSON.stringify(state.lists) !== JSON.stringify(lists);
       state.lists = lists;
       listView.loaded = true;
       status.textContent = "";
@@ -96,6 +100,7 @@ function listWorkMarkup(id, transferable) {
       <h3>${work ? detailButton(work) : title}</h3>
       ${work ? `<p>${escape(artistOf(work))} · ${escape(dateOf(work))}</p>` : ""}
       <p class="hint">${escape(id)}${display(work?.size_label, "") ? ` · ${escape(work.size_label)}` : ""}</p>
+      ${catalogAPI ? listLikes.row(listView.id, id, title) : ""}
     </div>
     <div class="list-work-actions">
       ${work ? addToListButton(id) : ""}
@@ -115,9 +120,10 @@ function renderLists() {
   }
   const navigation = $("#listNavigation");
   navigation.hidden = !list;
-  navigation.innerHTML = state.lists.map(({id, name, works}) => `
+  const lists = catalogAPI ? listLikes.orderedLists(state.lists) : state.lists;
+  navigation.innerHTML = (catalogAPI ? listLikes.listSort() : "") + lists.map(({id, name, works}) => `
     <button type="button" data-select-list="${id}" aria-pressed="${id === listView.id}">
-      <span>${escape(name)}</span><small>${number.format(works.length)}件</small>
+      <span>${escape(name)}</span><small>${catalogAPI ? listLikes.listTotal({id, works}) : ""}${number.format(works.length)}件</small>
     </button>`).join("");
   const content = $("#listContent");
   const transferable = Boolean(catalogAPI && state.lists.length > 1 && list?.works.length);
@@ -127,6 +133,7 @@ function renderLists() {
       `<div class="empty">「${$("#newList").textContent}」からリストを作成できます。</div>`;
     return;
   }
+  const ordered = catalogAPI ? listLikes.orderedWorks(list) : list.works;
   const pending = state.quarantine === null && list.works.some((id) => !state.byId.has(id));
   if (pending && !state.quarantineError) loadQuarantine();
   const disabled = !list.works.length || pending || listView.exporting ? "disabled" : "";
@@ -143,14 +150,15 @@ function renderLists() {
     <button type="button" data-list-export="jpg" ${disabled}>JPG</button>
     <button type="button" data-list-export="csv" ${disabled}>CSV</button>
   </div>
+  ${catalogAPI ? listLikes.controls(list, ordered.length) : ""}
   <p id="listExportStatus" class="hint" role="status">${escape(listView.exportStatus)}</p>
   ${pending ? `<div class="empty">${state.quarantineError
     ? '一部の資料を読み込めませんでした。 <button type="button" data-retry-list-works>再読み込み</button>'
     : "資料を読み込んでいます。"}</div>` : ""}
-  ${list.works.length ? `<ul class="list-works">${list.works.slice(0, listView.shown)
+  ${list.works.length ? `<ul class="list-works">${ordered.slice(0, listView.shown)
     .filter((id) => !pending || state.byId.has(id)).map((id) => listWorkMarkup(id, transferable)).join("")}</ul>` :
     `<div class="empty">各画面の「${catalogAPI ? "共有リストに追加" : "リストに追加"}」から資料を保存できます。</div>`}
-  ${!pending && list.works.length > listView.shown
+  ${!pending && ordered.length > listView.shown
     ? '<button type="button" class="load-more" data-more-list-works>さらに表示</button>' : ""}`;
 }
 
@@ -327,7 +335,8 @@ async function downloadActiveList(format, list) {
   setStatus("書き出しの準備中です。");
   for (const button of all("[data-list-export]")) button.disabled = true;
   try {
-    const works = list.works.map((id) => visibleWork(id) || {id, title: "目録で資料が見つかりません"});
+    const ordered = catalogAPI ? listLikes.orderedWorks(list) : list.works;
+    const works = ordered.map((id) => visibleWork(id) || {id, title: "目録で資料が見つかりません"});
     const result = await exportSavedList(format, list.name, works, setStatus);
     setStatus(result);
     toast(result);
@@ -354,6 +363,7 @@ function bindLists() {
   $("#newList").addEventListener("click", () => openListDialog({create: true}));
   $("#refreshSharedLists").addEventListener("click", refreshLists);
   if (catalogAPI) {
+    listLikes.bind();
     bindListTransfers();
     $("#newList").textContent = "共有リストを作成";
     $("#refreshSharedLists").hidden = false;
@@ -405,7 +415,7 @@ function bindLists() {
       const {lists} = await request(`/api/lists/${list.id}/works/${action.removeListWork}`, "DELETE");
       state.lists = lists;
       if (state.route === "lists") {
-        const index = list.works.indexOf(action.removeListWork);
+        const index = (catalogAPI ? listLikes.orderedWorks(list) : list.works).indexOf(action.removeListWork);
         renderLists();
         const buttons = all("[data-remove-list-work]");
         (buttons[Math.min(index, buttons.length - 1)] || $("[data-rename-list]"))?.focus({preventScroll: true});

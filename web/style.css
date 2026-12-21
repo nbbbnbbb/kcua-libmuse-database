@@ -844,3 +844,64 @@ body:has(dialog[open]) { overflow: hidden; }
 .history-detail { margin:.9rem 0; }
 .history-detail ul { margin:.3rem 0; padding-inline-start:1.4rem; }
 @media (max-width:620px) { .history-row { grid-template-columns:minmax(0,1fr); gap:.45rem; } }
+
+/* Shared lists. Keep membership actions separate from the public vote. */
+.vote-controls, .vote-row, .voter-filters, .vote-name, .vote-sort, .vote-heart, .vote-total {
+  display: flex; align-items: center; gap: .5rem;
+}
+.vote-controls, .vote-row, .voter-filters, .vote-name { flex-wrap: wrap; }
+.vote-controls {
+  justify-content: space-between; border-top: 1px solid var(--line);
+  margin-top: .75rem; padding-top: .75rem;
+}
+.vote-sort, .voter-filters, .vote-name { font-size: .87rem; color: var(--muted); }
+.vote-sort { flex-wrap: wrap; }
+.vote-sort select { color: var(--ink); min-height: 2.35rem; padding-block: .35rem; max-width: 100%; }
+.list-navigation .vote-sort { gap: .4rem; margin-bottom: .4rem; }
+.list-navigation .vote-sort select { flex: 1 1 8.5rem; }
+.list-navigation small { text-align: right; }
+.vote-total { justify-content: end; gap: .25rem; font-size: .86rem; color: #963d4b; }
+.vote-total svg, .vote-heart svg { width: 1.15rem; height: 1.15rem; fill: currentColor; flex: none; }
+.vote-total svg { width: .87rem; height: .87rem; }
+.vote-row { margin-top: .4rem; gap: .28rem .4rem; }
+.vote-heart {
+  font: 600 .94rem/1 system-ui,sans-serif; font-variant-numeric: tabular-nums;
+  min-height: 2.35rem; min-width: 4rem; padding: .36rem .7rem; justify-content: center;
+  border-radius: 2rem; color: #6a5552; border-color: #dccdc8; background: transparent;
+}
+.vote-heart svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
+.vote-heart[aria-pressed="true"] svg { fill: currentColor; }
+.vote-heart[aria-pressed="true"], .vote-heart:hover { color: #a32d45; border-color: #d9a1ac; background: #fcedef; }
+.voter-badge {
+  display: inline-block; max-width: 100%; font: 600 .85rem/1.45 "Yu Gothic UI","Hiragino Kaku Gothic ProN",Meiryo,sans-serif;
+  padding: .18rem .57rem; border-radius: .4rem; overflow-wrap: anywhere;
+  background: hsl(var(--voter-hue) 56% 93%); color: hsl(var(--voter-hue) 56% 27%);
+}
+.voter-badge b { display: inline-block; margin-left: .24rem; font-variant-numeric: tabular-nums; }
+.vote-name { padding: .25rem .58rem; max-width: 100%; }
+.voter-filters { margin-top: .55rem; gap: .24rem .34rem; }
+.voter-filters button {
+  padding: .18rem .26rem; min-height: 2.25rem; max-width: 100%;
+  border-color: transparent; background: transparent;
+}
+.voter-filters button[aria-pressed="true"] { box-shadow: inset 0 0 0 1.5px var(--green); background: var(--white); }
+.voter-filters button:hover { background: var(--pale); }
+.voter-filters button[data-voter=""] { padding-inline: .6rem; }
+#voteDialog .form-stack { gap: .8rem; }
+#voteName { font-size: 1rem; width: 100%; }
+#voteNotice { line-height: 1.8; }
+#voteWork { overflow-wrap: anywhere; font: 600 1.12rem/1.5 var(--serif); }
+.vote-error { color: #873c28; font-size: .92rem; }
+.vote-error:empty { display: none; }
+@media (max-width: 1060px) {
+  #listsPanel .list-work { grid-template-columns: minmax(3.7rem, 18%) minmax(0, 1fr); gap: .4rem .7rem; }
+  #listsPanel .list-thumbnail { grid-row: span 2; align-self: start; }
+  #listsPanel .list-work-actions { grid-column: 2; }
+}
+@media (max-width: 700px) {
+  .list-navigation .vote-sort { width: 100%; }
+  .list-navigation .vote-sort select { flex: none; }
+  .list-navigation .vote-total { display: inline-flex; margin-right: .4rem; }
+  .vote-heart, .voter-filters button, .vote-name { min-height: 2.6rem; }
+  .vote-controls { gap: .4rem; }
+}

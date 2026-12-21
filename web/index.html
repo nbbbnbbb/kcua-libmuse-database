@@ -9,7 +9,7 @@
   <title>収蔵品一覧ー資料館データベース</title>
   <link rel="icon" type="image/png" sizes="32x32" href="./favicon.png">
   <link rel="stylesheet" href="./artwork-crop.css?v=1">
-  <link rel="stylesheet" href="./style.css?v=timeline-events-1">
+  <link rel="stylesheet" href="./style.css?v=list-likes-1">
   <link rel="stylesheet" href="./exhibition.css?v=manual-materials-1">
   <script src="./chronology-settings.js?v=1" defer></script>
   <script src="./chronology.js?v=timeline-events-1" defer></script>
@@ -18,7 +18,8 @@
   <script src="./gallery-display.js?v=crop-1" defer></script>
   <script src="./gallery-defaults-cloud.js" defer></script>
   <script src="./list-export.js?v=wall-pdf-settings-1" defer></script>
-  <script src="./lists.js?v=open-shared-lists-1" defer></script>
+  <script src="./list-likes.js?v=1" defer></script>
+  <script src="./lists.js?v=list-likes-1" defer></script>
   <script src="./wall-elevation-export.js?v=manual-materials-1" defer></script>
   <script src="./exhibition.js?v=manual-materials-1" defer></script>
   <script src="./exhibition-history.js?v=crop-1" defer></script>
@@ -460,6 +461,23 @@
   <dialog id="detailDialog" class="detail-dialog" aria-labelledby="detailTitle">
     <div class="dialog-top"><span>資料詳細</span><button type="button" class="quiet" id="closeDetail" aria-label="資料詳細を閉じる">閉じる</button></div>
     <div id="detailContent"></div>
+  </dialog>
+  <dialog id="voteDialog" class="list-dialog" aria-labelledby="voteHeading" aria-describedby="voteNotice">
+    <form id="voteForm">
+      <div class="dialog-top">
+        <h2 id="voteHeading">ニックネームを設定</h2>
+        <button type="button" class="quiet" id="voteCancel">キャンセル</button>
+      </div>
+      <div class="list-dialog-content form-stack">
+        <strong id="voteWork" hidden></strong>
+        <label for="voteName">ニックネーム（1〜24文字）</label>
+        <input id="voteName" type="text" required autocomplete="off" autocapitalize="off" spellcheck="false"
+          placeholder="以前使った名前も入力できます" aria-describedby="voteNotice voteError">
+        <p id="voteNotice" class="hint">名前といいねした作品は、共有リストを見る人全員に表示されます。別の端末でも同じ名前で引き継げます。本人確認はないため、同じ名前を入力した人もいいねを追加・取り消しできます。</p>
+        <p id="voteError" role="alert" class="vote-error"></p>
+        <button type="submit" class="primary" id="voteSave">この名前を使う</button>
+      </div>
+    </form>
   </dialog>
   <dialog id="listDialog" class="list-dialog" aria-labelledby="listDialogTitle">
     <form id="listForm">
