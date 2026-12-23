@@ -541,8 +541,9 @@ function bindWallWorkPreview(panel) {
       ["表具込み", i?.mount ? wallFormatSize(wallMountedSize(i)) : ""],
     ];
     const title = i?.manual ? escape(work.title) : detailButton(work);
-    preview.innerHTML = `<strong>${title}</strong><dl>${metadata.filter(([, value]) => value)
+    preview.innerHTML = `<strong>${title}</strong>${wallVoteBadge(i?.manual ? null : work.id)}<dl>${metadata.filter(([, value]) => value)
       .map(([label, value]) => `<dt>${label}</dt><dd>${escape(value)}</dd>`).join("")}</dl>`;
+    wallUpdateVotes(preview);
     wallPreviewAnchor = anchor;
     preview.hidden = false;
     const rect = anchor.getBoundingClientRect();
@@ -583,6 +584,9 @@ function wallRenderMountControls() {
   const work = wallWork(i.work);
   const title = $("#exhibitionMountTitle");
   title.textContent = wallArtworkTitle(i);
+  title.parentElement.querySelector(".wall-votes")?.remove();
+  title.insertAdjacentHTML("afterend", wallVoteBadge(i.work));
+  wallUpdateVotes(title.parentElement);
   title.disabled = !work;
   if (work) title.dataset.detail = work.id;
   else delete title.dataset.detail;
@@ -788,14 +792,42 @@ function wallRenderBoards() {
         const msg = escape(wallArtworkLabel(i));
         return `<button type="button" class="wall-art" draggable="true" data-design-item="${i.id}"
           aria-pressed="${i.id === wallPlanner.selectedItem}" aria-label="${msg}" style="${wallArtworkStyle(i)}">
-          <span class="wall-paper">${wallPhoto(wallWork(i.work), true) || escape(wallArtworkTitle(i))}</span></button>`;
+          <span class="wall-paper">${wallPhoto(wallWork(i.work), true) || escape(wallArtworkTitle(i))}</span>${wallVoteBadge(i.work)}</button>`;
       }).join("")+'</div><div class="wall-measure-overlay" aria-hidden="true"></div></div><p class="hint">'+number.format(w.width)+' × '+number.format(w.height)+' mm · '+w.items.length+'点</p></section>';
   }).join("");
+  wallUpdateVotes(layout);
   for (const canvas of layout.querySelectorAll("[data-design-wall]")) wallMeasurementLayer(wallFind(canvas.dataset.designWall),canvas);
   wallLayoutExtent();
   wallRenderControls();
   wallRenderMountControls();
   host.scrollLeft=left; host.scrollTop=top;
+}
+// The plan stores work IDs, not the list from which each work was placed.
+function wallVoteBadge(work) {
+  return catalogAPI && work ? `<span class="wall-votes" data-wall-votes="${escape(work)}"></span>` : "";
+}
+function wallUpdateVotes(root) {
+  if (!catalogAPI) return;
+  const source = state.lists.find(l => l.id === wallPlanner.source);
+  const members = new Set(source?.works);
+  for (const badge of root.querySelectorAll("[data-wall-votes]")) {
+    const work = badge.dataset.wallVotes;
+    const local = members.has(work);
+    const count = listLikes.workCount(work, local ? source.id : null);
+    const scope = local ? source.name : "全共有リスト合計";
+    badge.textContent = count == null ? "" : (count ? "♥ " : "♡ ") + (local ? "" : "計") + number.format(count);
+    badge.title = count == null ? "" : `${scope}のいいね ${count}件`;
+    badge.setAttribute("aria-label", badge.title);
+    badge.classList.toggle("has-votes", count > 0);
+  }
+}
+function wallRefreshVotes() {
+  if (!catalogAPI || state.route !== "exhibition") return;
+  writeTask(async () => {
+    if (state.route !== "exhibition") return;
+    await listLikes.refresh();
+    if (state.route === "exhibition") wallUpdateVotes($("#exhibitionPanel"));
+  });
 }
 function wallRenderSources() {
   wallEnsureLinkedWorks();
@@ -813,9 +845,10 @@ function wallRenderSources() {
       <button type="button" class="wall-candidate-place" data-design-work="${w.id}"
         aria-label="${escape(titleOf(w))}の配置先を選ぶ" aria-pressed="${wallPlanner.pending?.work === w.id}" ${s ? "" : "disabled"}>
         ${wallPhoto(w) || "配置"}</button>
-      <div>${detailButton(w)}<small>${s ? wallFormatSize(s) : "寸法要確認"}</small></div>
+      <div>${detailButton(w)}${wallVoteBadge(w.id)}<small>${s ? wallFormatSize(s) : "寸法要確認"}</small></div>
     </div>`;
   }).join("") || '<p class="hint">このリストに作品がありません。</p>';
+  wallUpdateVotes($("#exhibitionPanel"));
 }
 let wallPublicLinkAttempt = "";
 const wallPublicID = () => new URLSearchParams(location.hash.split("?", 2)[1] || "").get("plan");
@@ -887,6 +920,7 @@ function renderExhibition() {
   if (!listView.loaded) (listView.refresh || refreshLists())?.then(()=>{
     if(state.route==="exhibition")wallRenderSources();
   });
+  wallRefreshVotes();
   if(catalogAPI && !wallPlanner.checked) wallRefreshCloud();
   void wallOpenLinkedPlan();
 }
@@ -1081,6 +1115,7 @@ function bindExhibition() {
  bindWallMeasurements(panel);
  bindWallMovement($("#exhibitionWalls"));
  bindWallWorkPreview(panel);
+ if (catalogAPI) window.addEventListener("focus", wallRefreshVotes);
  bindWallArtworkDrag(panel);
  $("#exhibitionManualForm").addEventListener("submit",(event)=>{
    event.preventDefault();

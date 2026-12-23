@@ -64,3 +64,30 @@ test("vote display sorts and filters before pagination without mutating saved or
   assert.deepEqual([...api.orderedWorks(first)], ["001","002"]);
   assert.deepEqual([...api.orderedWorks(second)], ["001"]);
 });
+
+test("exhibition shows selected list counts, falling back to labeled totals for other works", async () => {
+  const planner = read("web/exhibition.js");
+  const source = read("web/list-likes.js") + "\n" +
+    planner.slice(planner.indexOf("function wallVoteBadge"), planner.indexOf("function wallRefreshVotes")) +
+    "\n({listLikes, wallUpdateVotes, wallVoteBadge})";
+  const wallPlanner = {source:list};
+  const likes = [row, {...row, list:"other"}, {...row, list:"other", work:"002"}];
+  const {listLikes, wallUpdateVotes, wallVoteBadge} = vm.runInNewContext(source, {
+    URL, AbortSignal, catalogAPI:endpoint, wallPlanner, number:new Intl.NumberFormat("ja"),
+    fetch:async()=>Response.json({likes}), state:{lists:[{id:list,name:"風景",works:["001","003"]}]}
+  });
+  const badges = ["001","002","003"].map(w => ({dataset:{wallVotes:w}, classList:{toggle(){}}, setAttribute(){}}));
+  const show = () => {
+    wallUpdateVotes({querySelectorAll:()=>badges});
+    return badges.map(b => b.textContent);
+  };
+  assert.equal(wallVoteBadge(undefined), "");
+  assert.deepEqual(show(), ["","",""]);
+  await listLikes.refresh();
+  assert.deepEqual(show(), ["♥ 1","♥ 計1","♡ 0"]);
+  wallPlanner.source = "candidates";
+  assert.deepEqual(show(), ["♥ 計2","♥ 計1","♡ 計0"]);
+  likes.pop();
+  await listLikes.refresh();
+  assert.deepEqual(show(), ["♥ 計2","♡ 計0","♡ 計0"]);
+});

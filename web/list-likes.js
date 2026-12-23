@@ -3,7 +3,7 @@
 // Keep votes separate from list membership. Display order never changes the
 // original array shared with the exhibition planner or the full-scale wall.
 const listLikes = (() => {
-  let votes = new Map(), colors = new Map(), nickname = "", device = "";
+  let votes = new Map(), totals = new Map(), colors = new Map(), nickname = "", device = "";
   let loaded = false, unavailable = false, listOrder = "created", workOrder = "added", filter = "";
   let pending = null;
   const sending = new Set();
@@ -30,16 +30,18 @@ const listLikes = (() => {
     return device;
   }
   function accept(rows) {
-    const next = new Map(), palette = new Map();
+    const next = new Map(), sums = new Map(), palette = new Map();
     for (const {list, work, name, color} of rows) {
       const id = key(list, work);
       if (!next.has(id)) next.set(id, []);
       next.get(id).push(name);
+      sums.set(work, (sums.get(work) || 0) + 1);
       // The same nickname gets the same hue across devices and all lists.
       palette.set(name, Math.round((Number(color) * 137.508 + 212) % 360));
     }
     const changed = !loaded || unavailable || JSON.stringify([...votes]) !== JSON.stringify([...next]);
     votes = next;
+    totals = sums;
     colors = palette;
     loaded = true;
     unavailable = false;
@@ -54,6 +56,11 @@ const listLikes = (() => {
       unavailable = true;
       return true;
     }
+  }
+  function workCount(work, listId) {
+    if (!loaded || unavailable) return null;
+    if (listId) return voters(listId, work).length;
+    return totals.get(work) || 0;
   }
   function namesFor(list) {
     const names = new Map();
@@ -210,5 +217,5 @@ const listLikes = (() => {
       }
     });
   }
-  return {bind, refresh, orderedLists, orderedWorks, controls, row, listSort, listTotal, resetFilter() { filter = ""; }};
+  return {bind, refresh, workCount, orderedLists, orderedWorks, controls, row, listSort, listTotal, resetFilter() { filter = ""; }};
 })();
