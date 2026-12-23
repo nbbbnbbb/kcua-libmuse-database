@@ -21,7 +21,7 @@
   <script src="./list-likes.js?v=2" defer></script>
   <script src="./lists.js?v=list-likes-1" defer></script>
   <script src="./wall-elevation-export.js?v=manual-materials-1" defer></script>
-  <script src="./exhibition.js?v=likes-1" defer></script>
+  <script src="./exhibition.js?v=likes-2" defer></script>
   <script src="./exhibition-history.js?v=crop-1" defer></script>
   <script src="./view-history.js" defer></script>
   <script src="./artwork-crop.js?v=1" defer></script>
@@ -172,6 +172,12 @@
         <div class="exhibition-layout">
           <aside class="exhibition-source">
             <label for="exhibitionSource">作品を選ぶ</label><select id="exhibitionSource"></select>
+            <label id="exhibitionOrderLabel" hidden>候補の順序
+              <select id="exhibitionOrder" autocomplete="off">
+                <option value="liked" selected>いいねが多い順</option>
+                <option value="original">元の順序</option>
+              </select>
+            </label>
             <p class="hint">作品を壁へドラッグするか、配置ボタン、壁面の順に選びます。</p>
             <div id="exhibitionWorks" class="exhibition-works"></div>
             <button type="button" id="exhibitionManualAdd" aria-haspopup="dialog">＋ 目録外資料を追加</button>

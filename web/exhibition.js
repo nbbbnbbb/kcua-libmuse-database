@@ -825,8 +825,10 @@ function wallRefreshVotes() {
   if (!catalogAPI || state.route !== "exhibition") return;
   writeTask(async () => {
     if (state.route !== "exhibition") return;
-    await listLikes.refresh();
-    if (state.route === "exhibition") wallUpdateVotes($("#exhibitionPanel"));
+    const changed = await listLikes.refresh();
+    if (state.route !== "exhibition") return;
+    if (changed && $("#exhibitionOrder").value === "liked") wallRenderSources();
+    else wallUpdateVotes($("#exhibitionPanel"));
   });
 }
 function wallRenderSources() {
@@ -837,6 +839,11 @@ function wallRenderSources() {
   $("#exhibitionSource").innerHTML=options(opts,opts.some(([id])=>id===wallPlanner.source)?wallPlanner.source:"candidates");
   const list=state.lists.find((l)=>l.id===wallPlanner.source);
   const works=list?(list.works||[]).map(wallWork).filter(Boolean):state.works.filter((w)=>noteOf(w.id).shortlisted);
+  // Both branches build a new array. Stable ties retain the source order.
+  if (catalogAPI && $("#exhibitionOrder").value === "liked") {
+    const score = w => listLikes.workCount(w.id, list?.id) ?? 0;
+    works.sort((a, b) => score(b) - score(a));
+  }
   const host = $("#exhibitionWorks");
   if (wallPreviewAnchor && host.contains(wallPreviewAnchor)) wallHidePreview();
   host.innerHTML=works.map((w)=>{
@@ -1115,7 +1122,10 @@ function bindExhibition() {
  bindWallMeasurements(panel);
  bindWallMovement($("#exhibitionWalls"));
  bindWallWorkPreview(panel);
- if (catalogAPI) window.addEventListener("focus", wallRefreshVotes);
+ if (catalogAPI) {
+   $("#exhibitionOrderLabel").hidden = false;
+   window.addEventListener("focus", wallRefreshVotes);
+ }
  bindWallArtworkDrag(panel);
  $("#exhibitionManualForm").addEventListener("submit",(event)=>{
    event.preventDefault();
@@ -1218,7 +1228,12 @@ function bindExhibition() {
    const a=e.target;
    try {
      if(a.dataset.mountField){wallEditMount(a);return;}
-     if(a.id==="exhibitionSource"){wallPlanner.source=a.value;wallPlanner.pending=null;wallRenderSources();wallRenderMountControls();return;}
+     if(a.id==="exhibitionOrder"){
+       wallRenderSources();
+       $("#exhibitionWorks").scrollTop=0;
+       return;
+     }
+     if(a.id==="exhibitionSource"){wallPlanner.source=a.value;wallPlanner.pending=null;wallRenderSources();$("#exhibitionWorks").scrollTop=0;wallRenderMountControls();return;}
      if(a.id==="exhibitionWallSelect"){
        wallSelect(a.value);
        $(`[data-design-card="${a.value}"] [data-wall-move]`)?.scrollIntoView({block: "nearest", inline: "nearest"});

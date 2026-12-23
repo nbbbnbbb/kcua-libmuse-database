@@ -91,3 +91,38 @@ test("exhibition shows selected list counts, falling back to labeled totals for 
   await listLikes.refresh();
   assert.deepEqual(show(), ["♥ 計2","♡ 計0","♡ 計0"]);
 });
+
+test("exhibition orders candidates by likes on load and restores source order without changing lists", async () => {
+  assert.match(read("web/index.html"), /id="exhibitionOrder"[^>]*>\s*<option value="liked" selected>/);
+  const planner = read("web/exhibition.js");
+  const source = read("web/list-likes.js") + "\n" +
+    planner.slice(planner.indexOf("function wallRefreshVotes"), planner.indexOf("let wallPublicLinkAttempt"));
+  const wallPlanner = {source:list};
+  const likes = [row, {...row, work:"002"}, {...row, work:"002", list:"other"}];
+  const ids = Object.freeze(["003","001","002"]);
+  const works = Object.freeze(ids.map(id => ({id})));
+  const order = {value:"liked"}, host = {};
+  let task;
+  const ctx = vm.createContext({
+    URL, AbortSignal, catalogAPI:endpoint, wallPlanner, fetch:async()=>Response.json({likes}),
+    state:{route:"exhibition", lists:[{id:list,name:"風景",works:ids}],works},
+    listView:{loaded:true}, writeTask:fn=>{task=fn();}, noteOf:()=>({shortlisted:true}),
+    $:s=>s==="#exhibitionOrder"?order:s==="#exhibitionWorks"?host:{},
+    wallEnsureLinkedWorks(){}, wallWork:id=>works.find(w=>w.id===id), wallPreviewAnchor:null,
+    wallUpdateVotes(){}, wallVoteBadge(){}, wallSize(){}, wallPhoto(){}, options(){},
+    detailButton(){}, escape:String, titleOf:w=>w.id
+  });
+  vm.runInContext(source, ctx);
+  const shown = () => [...host.innerHTML.matchAll(/data-design-work="(\d+)"/g)].map(m=>m[1]);
+  ctx.wallRenderSources();
+  assert.deepEqual(shown(),ids);
+  ctx.wallRefreshVotes();
+  await task;
+  assert.deepEqual(shown(),["001","002","003"]);
+  wallPlanner.source="candidates";
+  ctx.wallRenderSources();
+  assert.deepEqual(shown(),["002","001","003"]);
+  order.value="original";
+  ctx.wallRenderSources();
+  assert.deepEqual(shown(),ids);
+});
