@@ -905,3 +905,12 @@ body:has(dialog[open]) { overflow: hidden; }
   .vote-heart, .voter-filters button, .vote-name { min-height: 2.6rem; }
   .vote-controls { gap: .4rem; }
 }
+
+.list-batch {
+  position: sticky; top: .25rem; z-index: 3; flex-wrap: wrap;
+  padding: .45rem .6rem; background: var(--white); border: 1px solid var(--line); border-radius: .45rem;
+}
+.list-batch button, .list-batch .checkbox, .list-check { min-height: 2rem; padding: .25rem .4rem; font-size: .85rem; }
+.list-check { float: right; cursor: pointer; color: var(--green); }
+.list-check input, .list-batch input { width: 1.1rem; height: 1.1rem; margin: 0; }
+.list-work:has([data-check-work]:checked) { border-color: var(--green); background: #eef5ed; }

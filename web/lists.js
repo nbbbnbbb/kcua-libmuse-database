@@ -57,7 +57,35 @@ function activeList() {
   return state.lists.find((list) => list.id === listView.id);
 }
 
+const checkedWorks = new Set();
+let lastMoveTarget = "";
+
+function previousMoveTarget() {
+  try { return localStorage.getItem(reviewKey + ":last-move") || lastMoveTarget; }
+  catch { return lastMoveTarget; }
+}
+
+function rememberMoveTarget(id) {
+  lastMoveTarget = id;
+  try { localStorage.setItem(reviewKey + ":last-move", id); } catch {}
+}
+
+function updateListSelection() {
+  const button = $("#listBatchTransfer");
+  if (!button) return;
+  const boxes = all("[data-check-work]");
+  for (const box of boxes) box.checked = checkedWorks.has(box.dataset.checkWork);
+  const master = $("#listCheckVisible");
+  master.checked = boxes.length > 0 && boxes.every(box => box.checked);
+  master.indeterminate = !master.checked && checkedWorks.size > 0;
+  master.disabled = !boxes.length;
+  button.disabled = !checkedWorks.size;
+  button.textContent = checkedWorks.size ? `選択した${checkedWorks.size}件を移動` : "まとめて移動";
+  $("#listClearChecked").disabled = !checkedWorks.size;
+}
+
 function selectList(id) {
+  if (id !== listView.id) checkedWorks.clear();
   if (catalogAPI) listLikes.resetFilter();
   listView.id = id;
   listView.shown = listPageSize;
@@ -97,6 +125,7 @@ function listWorkMarkup(id, transferable) {
   return `<li class="list-work"${transferable ? ` data-list-work="${id}" draggable="true"` : ""}>
     ${image}
     <div class="list-work-info">
+      ${transferable ? `<label class="checkbox list-check"><input type="checkbox" data-check-work="${id}" aria-label="${escape(work ? title : id)}を選択">選択</label>` : ""}
       <h3>${work ? detailButton(work) : title}</h3>
       ${work ? `<p>${escape(artistOf(work))} · ${escape(dateOf(work))}</p>` : ""}
       <p class="hint">${escape(id)}${display(work?.size_label, "") ? ` · ${escape(work.size_label)}` : ""}</p>
@@ -135,6 +164,9 @@ function renderLists() {
   }
   const ordered = catalogAPI ? listLikes.orderedWorks(list) : list.works;
   const pending = state.quarantine === null && list.works.some((id) => !state.byId.has(id));
+  const shownWorks = ordered.slice(0, listView.shown).filter(id => !pending || state.byId.has(id));
+  const visibleIds = new Set(shownWorks);
+  for (const id of checkedWorks) if (!transferable || !visibleIds.has(id)) checkedWorks.delete(id);
   if (pending && !state.quarantineError) loadQuarantine();
   const disabled = !list.works.length || pending || listView.exporting ? "disabled" : "";
   content.innerHTML = `<div class="list-summary">
@@ -151,15 +183,20 @@ function renderLists() {
     <button type="button" data-list-export="csv" ${disabled}>CSV</button>
   </div>
   ${catalogAPI ? listLikes.controls(list, ordered.length) : ""}
+  ${transferable ? `<div class="toolbar list-batch" role="group" aria-label="作品の一括移動">
+    <label class="checkbox"><input type="checkbox" id="listCheckVisible">表示分を全選択</label>
+    <button type="button" class="primary" id="listBatchTransfer" aria-haspopup="dialog" disabled>まとめて移動</button>
+    <button type="button" class="quiet" id="listClearChecked" disabled>選択解除</button>
+  </div>` : ""}
   <p id="listExportStatus" class="hint" role="status">${escape(listView.exportStatus)}</p>
   ${pending ? `<div class="empty">${state.quarantineError
     ? '一部の資料を読み込めませんでした。 <button type="button" data-retry-list-works>再読み込み</button>'
     : "資料を読み込んでいます。"}</div>` : ""}
-  ${list.works.length ? `<ul class="list-works">${ordered.slice(0, listView.shown)
-    .filter((id) => !pending || state.byId.has(id)).map((id) => listWorkMarkup(id, transferable)).join("")}</ul>` :
+  ${list.works.length ? `<ul class="list-works">${shownWorks.map((id) => listWorkMarkup(id, transferable)).join("")}</ul>` :
     `<div class="empty">各画面の「${catalogAPI ? "共有リストに追加" : "リストに追加"}」から資料を保存できます。</div>`}
   ${!pending && ordered.length > listView.shown
     ? '<button type="button" class="load-more" data-more-list-works>さらに表示</button>' : ""}`;
+  if (transferable) updateListSelection();
 }
 
 function updateListDialog() {
@@ -175,7 +212,7 @@ function updateListDialog() {
       form.dataset.work ? (naming ? "作成して追加" : "追加") : "作成";
 }
 
-async function openListDialog({work, list, create = false, source, destination}) {
+async function openListDialog({work, list, create = false, source, destination, batch}) {
   if (!work && !list && !create) return;
   if (work && catalogAPI && !source) await refreshLists();
   const dialog = $("#listDialog");
@@ -183,7 +220,10 @@ async function openListDialog({work, list, create = false, source, destination})
   const form = $("#listForm");
   const destinations = work ? state.lists.filter(({id}) => id !== source) : [];
   if (source && (!destinations.length || (destination && !destinations.some(({id}) => id === destination)))) return;
-  const selected = destinations.find(({id}) => id === (destination || listView.id)) || destinations[0];
+  const preferred = destination || (source ? previousMoveTarget() : listView.id);
+  const selected = destinations.find(({id}) => id === preferred) || destinations[0];
+  form.batchWorks = batch;
+  if (source && selected) destinations.unshift(...destinations.splice(destinations.indexOf(selected), 1));
   delete form.dataset.createdId;
   form.dataset.work = work?.id || "";
   form.dataset.rename = list?.id || "";
@@ -192,15 +232,18 @@ async function openListDialog({work, list, create = false, source, destination})
     work ? (catalogAPI ? "共有リストに追加" : "リストに追加") :
     list ? "リスト名を変更" : (catalogAPI ? "共有リストを作成" : "新規リスト");
   $("#listDialogWork").hidden = !work;
-  $("#listDialogWork").textContent = work ? `${titleOf(work)}（${work.id}）` : "";
+  $("#listDialogWork").textContent = batch ? `「${activeList().name}」から選択した${batch.length}件` : work ? `${titleOf(work)}（${work.id}）` : "";
   $("#listPickerLabel").hidden = !destinations.length;
   $("#listTransferModeLabel").hidden = !source;
   form.elements.mode.disabled = !source;
-  form.elements.mode.value = destination ? "move" : "copy";
+  form.elements.mode.value = source ? "move" : "copy";
   $("#listDialogError").hidden = true;
   form.elements.name.value = list?.name || "";
   form.elements.list.innerHTML = work ? options([
-    ...destinations.map(({id, name, works}) => [id, name + (works.includes(work.id) ? "（追加済み）" : "")]),
+    ...destinations.map(({id, name, works}) => {
+      const existing = batch ? batch.filter(key => works.includes(key)).length : 0;
+      return [id, name + (batch ? (existing ? `（${existing}件追加済み）` : "") : works.includes(work.id) ? "（追加済み）" : "")];
+    }),
     ...(!source ? [["", catalogAPI ? "新しい共有リストを作成" : "新しいリストを作成"]] : []),
   ], selected?.id || "") : "";
   updateListDialog();
@@ -218,6 +261,8 @@ function saveListForm(event) {
   const source = form.dataset.source;
   const transfer = source ? {source, mode: form.elements.mode.value} : undefined;
   const destination = work && form.elements.list.value;
+  const batch = source && form.batchWorks;
+  let completed = 0;
   const nameInput = form.elements.name.disabled ? null : form.elements.name.value;
   const errorText = $("#listDialogError");
   const dialog = $("#listDialog");
@@ -226,15 +271,27 @@ function saveListForm(event) {
   errorText.hidden = true;
   submit.disabled = true;
   $("#closeListDialog").disabled = true;
+  if (source) form.elements.list.disabled = form.elements.mode.disabled = true;
   writeTask(async () => {
     try {
       const name = nameInput === null ? "" : listName(nameInput);
       const alreadySaved = state.lists.find((list) => list.id === destination)?.works.includes(work);
       if (catalogAPI && !rename && !destination) form.dataset.createdId ||= crypto.randomUUID();
-      const saved = rename ? await request(`/api/lists/${rename}`, "PUT", {name}) :
+      let saved;
+      if (batch) {
+        for (const id of batch) {
+          submit.textContent = `${transfer.mode === "move" ? "移動" : "コピー"}中　${completed + 1} / ${batch.length}`;
+          saved = await request(`/api/lists/${destination}/works/${id}`, "PUT", transfer);
+          state.lists = saved.lists;
+          checkedWorks.delete(id);
+          completed++;
+          if (completed === 1 && transfer.mode === "move") rememberMoveTarget(destination);
+        }
+      } else saved = rename ? await request(`/api/lists/${rename}`, "PUT", {name}) :
         destination ? await request(`/api/lists/${destination}/works/${work}`, "PUT", transfer) :
           await request("/api/lists", "POST", work ? {name, work} : {name}, form.dataset.createdId);
       state.lists = saved.lists;
+      if (!batch && transfer?.mode === "move") rememberMoveTarget(destination);
       listView.loaded = true;
       $("#listSyncStatus").textContent = "";
       const savedList = state.lists.find((list) => list.id === saved.id);
@@ -250,29 +307,50 @@ function saveListForm(event) {
         } else if (work) $(`[data-add-to-list="${work}"]`)?.focus({preventScroll: true});
         else $(`[data-select-list="${saved.id}"]`)?.focus();
       }
-      const feedback = transfer
+      const feedback = batch ? `「${savedList.name}」に${completed}件を${transfer.mode === "move" ? "移動" : "コピー"}しました。` : transfer
         ? `「${savedList.name}」に${transfer.mode === "move" ? "移動しました。" : alreadySaved ? "追加済みです。" : "コピーしました。"}`
         : work
         ? `「${savedList.name}」に${alreadySaved ? "追加済みです。" : "追加しました。"}`
         : rename ? "リスト名を変更しました。" : `「${savedList.name}」を作成しました。`;
       toast(feedback);
     } catch (error) {
+      if (batch) {
+        form.batchWorks = batch.slice(completed);
+        form.dataset.work = form.batchWorks[0];
+        form.elements.list.innerHTML = options(state.lists.filter(l => l.id !== source).map(l => [l.id, l.name]), destination);
+        $("#listDialogWork").textContent = `${batch.length}件中${completed}件完了。残り${form.batchWorks.length}件`;
+        if (state.route === "lists") renderLists();
+      }
       errorText.textContent = error.message;
       errorText.hidden = false;
     } finally {
+      if (source) {
+        form.elements.list.disabled = form.elements.mode.disabled = false;
+        updateListDialog();
+      }
       submit.disabled = false;
       $("#closeListDialog").disabled = false;
     }
   });
 }
 
-function openListTransfer(work, source, destination) {
-  openListDialog({work: visibleWork(work) || {id: work, title: "目録で資料が見つかりません"}, source, destination});
+function openListTransfer(work, source, destination, batch) {
+  openListDialog({work: visibleWork(work) || {id: work, title: "目録で資料が見つかりません"}, source, destination, batch});
 }
 
 function bindListTransfers() {
   const panel = $("#listsPanel");
   const navigation = $("#listNavigation");
+  panel.addEventListener("change", ({target}) => {
+    if (target.id === "listCheckVisible") {
+      checkedWorks.clear();
+      if (target.checked) for (const box of all("[data-check-work]")) checkedWorks.add(box.dataset.checkWork);
+    } else if (target.dataset.checkWork) {
+      if (target.checked) checkedWorks.add(target.dataset.checkWork);
+      else checkedWorks.delete(target.dataset.checkWork);
+    } else return;
+    updateListSelection();
+  });
   let drag = null;
   let highlighted = null;
   const highlight = (target) => {
@@ -320,7 +398,8 @@ function bindListTransfers() {
     event.preventDefault();
     const {work, source} = drag;
     endDrag();
-    openListTransfer(work, source, target.dataset.selectList);
+    const batch = checkedWorks.has(work) && checkedWorks.size > 1 ? [...checkedWorks] : undefined;
+    openListTransfer(work, source, target.dataset.selectList, batch);
   });
 }
 
@@ -395,6 +474,14 @@ function bindLists() {
       renderLists();
     }
     if (!list) return;
+    if (button.id === "listClearChecked") {
+      checkedWorks.clear();
+      updateListSelection();
+    }
+    if (button.id === "listBatchTransfer" && checkedWorks.size) {
+      const batch = all("[data-check-work]").filter(box => box.checked).map(box => box.dataset.checkWork);
+      if (batch.length) openListTransfer(batch[0], list.id, undefined, batch);
+    }
     if (action.listTransfer) openListTransfer(action.listTransfer, list.id);
     if (action.listExport) downloadActiveList(action.listExport, list);
     if (action.renameList !== undefined) openListDialog({list});
