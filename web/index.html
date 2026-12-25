@@ -21,7 +21,7 @@
   <script src="./list-likes.js?v=2" defer></script>
   <script src="./lists.js?v=list-likes-1" defer></script>
   <script src="./wall-elevation-export.js?v=manual-materials-1" defer></script>
-  <script src="./exhibition.js?v=likes-2" defer></script>
+  <script src="./exhibition.js?v=scroll-1" defer></script>
   <script src="./exhibition-history.js?v=crop-1" defer></script>
   <script src="./view-history.js" defer></script>
   <script src="./artwork-crop.js?v=1" defer></script>
@@ -229,6 +229,11 @@
             <fieldset class="wall-mount" id="exhibitionMount" hidden>
               <legend>表具の設定</legend>
               <p><strong><button type="button" class="text-action" id="exhibitionMountTitle"></button></strong></p>
+              <div class="wall-mount-fields">
+                <label>掛け軸の装丈（mm）<input id="exhibitionScrollHeight" type="number" step="1" min="1" placeholder="総丈" aria-describedby="exhibitionScrollHint"></label>
+                <button type="button" id="exhibitionAutoMount">自動設定</button>
+              </div>
+              <p class="hint" id="exhibitionScrollHint">全高から本紙の高さを引き、余白を上下約6対4に分け、左右を同じ幅にします。設定後も調整できます。</p>
               <div class="wall-mount-fields" role="group" aria-label="表具の余分の寸法と色">
                 <label>上（mm）<input type="number" min="0" step="1" data-mount-field="top"></label>
                 <label>下（mm）<input type="number" min="0" step="1" data-mount-field="bottom"></label>

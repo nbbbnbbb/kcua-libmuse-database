@@ -580,6 +580,11 @@ function wallRenderMountControls() {
   $("#exhibitionMountHint").hidden = Boolean(i);
   if (!i) return;
   const mount = i.mount ?? wallDefaultMount;
+  const height = $("#exhibitionScrollHeight");
+  if (height) {
+    height.min = i.h + 1;
+    height.value = mount.top + mount.bottom ? wallMountedSize(i).h : "";
+  }
   const moving = wallPlanner.pending?.item === i.id;
   const work = wallWork(i.work);
   const title = $("#exhibitionMountTitle");
@@ -610,11 +615,42 @@ function wallEditMount(input) {
   const field = wallMountFields[input.dataset.mountField];
   const value = field === "color" ? input.value : input.valueAsNumber;
   const previous = i.mount ?? wallDefaultMount;
-  let message = "";
   if (field !== "color" && !wallInt(value, 0, Number.MAX_SAFE_INTEGER)) {
-    message = "余分の寸法を 0 以上の整数（mm）で入力してください。";
-  } else if (value !== previous[field]) {
-    const mount = {...previous, [field]: value};
+    wallRenderMountControls();
+    $("#exhibitionMountStatus").textContent = "余分の寸法を 0 以上の整数（mm）で入力してください。";
+    return;
+  }
+  wallApplyMount(w, i, {...previous, [field]: value});
+}
+
+function wallAutoMount() {
+  const {w, i} = wallLocate(wallPlanner.selectedItem);
+  if (!i) return;
+  const input = $("#exhibitionScrollHeight");
+  const total = input.valueAsNumber;
+  const status = $("#exhibitionMountStatus");
+  if (!wallInt(total, i.h + 1, w.height)) {
+    status.textContent = i.h >= w.height ? "本紙が壁の高さと同じため、上下に余白を追加できません。"
+      : `装丈は本紙より長く、壁に収まる ${i.h + 1}〜${w.height} mm の整数で入力してください。`;
+    input.focus();
+    return;
+  }
+  const extra = total - i.h;
+  const top = Math.round(extra * 0.6);
+  // Approximate two-sun pillars, scaled down for narrow paper or short mounts.
+  const side = Math.max(1, Math.round(Math.min(60, i.w * 0.15, extra * 0.15)));
+  if (i.w + 2 * side > w.width) {
+    status.textContent = `左右各 ${side} mm を加えると壁幅を超えます。左右の余白を手動で設定してください。`;
+    return;
+  }
+  wallApplyMount(w, i, {...(i.mount ?? wallDefaultMount), top, bottom: extra - top, side});
+  status.textContent = "掛け軸の余白を自動設定しました。";
+}
+
+function wallApplyMount(w, i, mount) {
+  const previous = i.mount ?? wallDefaultMount;
+  let message = "";
+  if (Object.keys(wallDefaultMount).some(key => mount[key] !== previous[key])) {
     // Keep the paper in place when the new mount still fits at that position.
     const pos = wallPosition(w, {...i, mount}, i.x + previous.side - mount.side, i.y + previous.top - mount.top);
     if (pos) {
@@ -1161,6 +1197,7 @@ function bindExhibition() {
       catch{wallStatus("コピーできませんでした。アドレス欄のURLをコピーしてください。");}
       return;
     }
+    if(b?.id==="exhibitionAutoMount") return wallAutoMount();
     if(b?.id==="exhibitionManualAdd") wallOpenManualDialog();
     else if(b?.id==="exhibitionManualEdit") wallOpenManualDialog(wallLocate(wallPlanner.selectedItem).i);
     else if(b?.id==="exhibitionManualClose") $("#exhibitionManualDialog").close();
