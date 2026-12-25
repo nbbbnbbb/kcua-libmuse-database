@@ -72,15 +72,20 @@ function rememberMoveTarget(id) {
 
 function updateListSelection() {
   const button = $("#listBatchTransfer");
-  if (!button) return;
+  const remove = $("#listBatchRemove");
+  if (!remove) return;
   const boxes = all("[data-check-work]");
   for (const box of boxes) box.checked = checkedWorks.has(box.dataset.checkWork);
   const master = $("#listCheckVisible");
   master.checked = boxes.length > 0 && boxes.every(box => box.checked);
   master.indeterminate = !master.checked && checkedWorks.size > 0;
   master.disabled = !boxes.length;
-  button.disabled = !checkedWorks.size;
-  button.textContent = checkedWorks.size ? `選択した${checkedWorks.size}件を移動` : "まとめて移動";
+  if (button) {
+    button.disabled = !checkedWorks.size;
+    button.textContent = checkedWorks.size ? `選択した${checkedWorks.size}件を移動` : "まとめて移動";
+  }
+  remove.disabled = !checkedWorks.size;
+  remove.textContent = checkedWorks.size ? `選択した${checkedWorks.size}件を外す` : "まとめて外す";
   $("#listClearChecked").disabled = !checkedWorks.size;
 }
 
@@ -125,7 +130,7 @@ function listWorkMarkup(id, transferable) {
   return `<li class="list-work"${transferable ? ` data-list-work="${id}" draggable="true"` : ""}>
     ${image}
     <div class="list-work-info">
-      ${transferable ? `<label class="checkbox list-check"><input type="checkbox" data-check-work="${id}" aria-label="${escape(work ? title : id)}を選択">選択</label>` : ""}
+      ${catalogAPI ? `<label class="checkbox list-check"><input type="checkbox" data-check-work="${id}" aria-label="${escape(work ? title : id)}を選択">選択</label>` : ""}
       <h3>${work ? detailButton(work) : title}</h3>
       ${work ? `<p>${escape(artistOf(work))} · ${escape(dateOf(work))}</p>` : ""}
       <p class="hint">${escape(id)}${display(work?.size_label, "") ? ` · ${escape(work.size_label)}` : ""}</p>
@@ -155,7 +160,8 @@ function renderLists() {
       <span>${escape(name)}</span><small>${catalogAPI ? listLikes.listTotal({id, works}) : ""}${number.format(works.length)}件</small>
     </button>`).join("");
   const content = $("#listContent");
-  const transferable = Boolean(catalogAPI && state.lists.length > 1 && list?.works.length);
+  const selectable = Boolean(catalogAPI && list?.works.length);
+  const transferable = selectable && state.lists.length > 1;
   $("#listTransferHint").hidden = !transferable;
   if (!list) {
     content.innerHTML = catalogAPI && !listView.loaded ? "" :
@@ -166,7 +172,7 @@ function renderLists() {
   const pending = state.quarantine === null && list.works.some((id) => !state.byId.has(id));
   const shownWorks = ordered.slice(0, listView.shown).filter(id => !pending || state.byId.has(id));
   const visibleIds = new Set(shownWorks);
-  for (const id of checkedWorks) if (!transferable || !visibleIds.has(id)) checkedWorks.delete(id);
+  for (const id of checkedWorks) if (!selectable || !visibleIds.has(id)) checkedWorks.delete(id);
   if (pending && !state.quarantineError) loadQuarantine();
   const disabled = !list.works.length || pending || listView.exporting ? "disabled" : "";
   content.innerHTML = `<div class="list-summary">
@@ -183,9 +189,10 @@ function renderLists() {
     <button type="button" data-list-export="csv" ${disabled}>CSV</button>
   </div>
   ${catalogAPI ? listLikes.controls(list, ordered.length) : ""}
-  ${transferable ? `<div class="toolbar list-batch" role="group" aria-label="作品の一括移動">
+  ${selectable ? `<div class="toolbar list-batch" role="group" aria-label="選択した作品の操作">
     <label class="checkbox"><input type="checkbox" id="listCheckVisible">表示分を全選択</label>
-    <button type="button" class="primary" id="listBatchTransfer" aria-haspopup="dialog" disabled>まとめて移動</button>
+    ${transferable ? '<button type="button" class="primary" id="listBatchTransfer" aria-haspopup="dialog" disabled>まとめて移動</button>' : ""}
+    <button type="button" class="quiet" id="listBatchRemove" aria-haspopup="dialog" disabled>まとめて外す</button>
     <button type="button" class="quiet" id="listClearChecked" disabled>選択解除</button>
   </div>` : ""}
   <p id="listExportStatus" class="hint" role="status">${escape(listView.exportStatus)}</p>
@@ -196,7 +203,7 @@ function renderLists() {
     `<div class="empty">各画面の「${catalogAPI ? "共有リストに追加" : "リストに追加"}」から資料を保存できます。</div>`}
   ${!pending && ordered.length > listView.shown
     ? '<button type="button" class="load-more" data-more-list-works>さらに表示</button>' : ""}`;
-  if (transferable) updateListSelection();
+  if (selectable) updateListSelection();
 }
 
 function updateListDialog() {
@@ -431,6 +438,60 @@ async function downloadActiveList(format, list) {
   }
 }
 
+function confirmListRemoval(list, ids) {
+  const dialog = $("#removeWorksDialog");
+  if (!ids.length || dialog.open) return;
+  const cancel = $("#cancelRemoveWorks");
+  const confirm = $("#confirmRemoveWorks");
+  const status = $("#removeWorksStatus");
+  const pending = ids.slice();
+  const preview = () => {
+    $("#removeWorksQuestion").textContent = `「${list.name}」から以下の${pending.length}件を外しますか？`;
+    $("#removeWorksPreview").innerHTML = pending.map(id => {
+      const work = visibleWork(id);
+      return `<li>${work ? escape(titleOf(work)) + "　" : ""}${escape(id)}</li>`;
+    }).join("");
+    confirm.textContent = `${pending.length}件を外す`;
+  };
+  $("#removeWorksNotice").hidden = !catalogAPI;
+  status.textContent = "";
+  preview();
+  cancel.onclick = () => dialog.close();
+  dialog.oncancel = event => { if (confirm.disabled) event.preventDefault(); };
+  confirm.onclick = () => {
+    if (confirm.disabled || !pending.length) return;
+    confirm.disabled = cancel.disabled = true;
+    writeTask(async () => {
+      try {
+        while (pending.length) {
+          const id = pending[0];
+          status.textContent = `処理中　${ids.length - pending.length + 1} / ${ids.length}`;
+          const {lists} = await request(`/api/lists/${list.id}/works/${id}`, "DELETE");
+          state.lists = lists;
+          pending.shift();
+          if (listView.id === list.id) checkedWorks.delete(id);
+        }
+        dialog.close();
+        toast(`「${list.name}」から${ids.length}件を外しました。`);
+      } catch (error) {
+        preview();
+        status.textContent = `${ids.length}件中${ids.length - pending.length}件完了。残り${pending.length}件です。${error.message}`;
+      } finally {
+        confirm.disabled = cancel.disabled = false;
+        if (state.route === "lists") {
+          renderLists();
+          if (!dialog.open && listView.id === list.id) {
+            const index = (catalogAPI ? listLikes.orderedWorks(list) : list.works).indexOf(ids[0]);
+            const buttons = all("[data-remove-list-work]");
+            (buttons[Math.min(index, buttons.length - 1)] || $("[data-rename-list]"))?.focus({preventScroll: true});
+          }
+        }
+      }
+    });
+  };
+  dialog.showModal();
+}
+
 function bindLists() {
   $("#listForm").addEventListener("submit", saveListForm);
   $("#listPicker").addEventListener("change", updateListDialog);
@@ -478,9 +539,10 @@ function bindLists() {
       checkedWorks.clear();
       updateListSelection();
     }
-    if (button.id === "listBatchTransfer" && checkedWorks.size) {
+    if ((button.id === "listBatchTransfer" || button.id === "listBatchRemove") && checkedWorks.size) {
       const batch = all("[data-check-work]").filter(box => box.checked).map(box => box.dataset.checkWork);
-      if (batch.length) openListTransfer(batch[0], list.id, undefined, batch);
+      if (button.id === "listBatchRemove") confirmListRemoval(list, batch);
+      else if (batch.length) openListTransfer(batch[0], list.id, undefined, batch);
     }
     if (action.listTransfer) openListTransfer(action.listTransfer, list.id);
     if (action.listExport) downloadActiveList(action.listExport, list);
@@ -498,16 +560,6 @@ function bindLists() {
         toast("リストを削除しました。");
       });
     }
-    if (action.removeListWork) writeTask(async () => {
-      const {lists} = await request(`/api/lists/${list.id}/works/${action.removeListWork}`, "DELETE");
-      state.lists = lists;
-      if (state.route === "lists") {
-        const index = (catalogAPI ? listLikes.orderedWorks(list) : list.works).indexOf(action.removeListWork);
-        renderLists();
-        const buttons = all("[data-remove-list-work]");
-        (buttons[Math.min(index, buttons.length - 1)] || $("[data-rename-list]"))?.focus({preventScroll: true});
-      }
-      toast("リストから外しました。");
-    });
+    if (action.removeListWork) confirmListRemoval(list, [action.removeListWork]);
   });
 }

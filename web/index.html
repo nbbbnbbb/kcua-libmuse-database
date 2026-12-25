@@ -19,7 +19,7 @@
   <script src="./gallery-defaults-cloud.js" defer></script>
   <script src="./list-export.js?v=wall-pdf-settings-1" defer></script>
   <script src="./list-likes.js?v=2" defer></script>
-  <script src="./lists.js?v=batch-transfer-1" defer></script>
+  <script src="./lists.js?v=batch-remove-1" defer></script>
   <script src="./wall-elevation-export.js?v=manual-materials-1" defer></script>
   <script src="./exhibition.js?v=scroll-1" defer></script>
   <script src="./exhibition-history.js?v=crop-1" defer></script>
@@ -130,7 +130,7 @@
           </div>
         </div>
         <p class="hint" id="listSyncStatus" role="status"></p>
-        <p class="hint list-transfer-hint" id="listTransferHint" hidden>作品を選んでまとめて移動できます。選択した作品を移動先のリスト名へドラッグすることもできます。</p>
+        <p class="hint list-transfer-hint" id="listTransferHint" hidden>作品を選んで、まとめて移動したりリストから外したりできます。選択した作品を移動先のリスト名へドラッグすることもできます。</p>
         <div class="list-workspace">
           <nav id="listNavigation" class="list-navigation" aria-label="保存したリスト" hidden></nav>
           <div id="listContent"></div>
@@ -489,6 +489,19 @@
         <button type="submit" class="primary" id="voteSave">この名前を使う</button>
       </div>
     </form>
+  </dialog>
+  <dialog id="removeWorksDialog" class="list-dialog" aria-labelledby="removeWorksTitle" aria-describedby="removeWorksQuestion removeWorksNotice">
+    <div class="dialog-top">
+      <h2 id="removeWorksTitle">リストから外す</h2>
+      <button type="button" class="quiet" id="cancelRemoveWorks" autofocus>キャンセル</button>
+    </div>
+    <div class="list-dialog-content form-stack">
+      <p id="removeWorksQuestion" style="overflow-wrap:anywhere"></p>
+      <ul id="removeWorksPreview" style="max-height:30vh; overflow:auto; overflow-wrap:anywhere; padding-left:1.5rem"></ul>
+      <p class="hint" id="removeWorksNotice">共有リストの変更は全員に反映されます。作品データや他のリストには影響しません。</p>
+      <p id="removeWorksStatus" role="status" class="hint"></p>
+      <button type="button" class="primary" id="confirmRemoveWorks">外す</button>
+    </div>
   </dialog>
   <dialog id="listDialog" class="list-dialog" aria-labelledby="listDialogTitle">
     <form id="listForm">
